@@ -1,5 +1,5 @@
-import { kindOf } from './rules';
-import type { Kind, Transaction } from './types';
+import { classify } from './rules';
+import type { Transaction } from './types';
 
 export type CategoryTotal = { category: string; cents: number };
 
@@ -17,14 +17,13 @@ export function summarizeMonth(transactions: Transaction[]): MonthSummary {
   const byCat = new Map<string, number>();
 
   for (const tx of transactions) {
-    const kind: Kind = kindOf(tx);
-    if (kind === 'income') {
-      incomeCents += tx.amountCents;
-    } else if (kind === 'spending') {
-      // Money out is negative, so flip it. A refund (positive) lowers spending.
-      const spent = -tx.amountCents;
-      spentCents += spent;
-      byCat.set(tx.category, (byCat.get(tx.category) ?? 0) + spent);
+    const c = classify(tx);
+    if (c.kind === 'income') {
+      incomeCents += c.cents;
+    } else if (c.kind === 'spending') {
+      // A refund is negative here, so it lowers spending.
+      spentCents += c.cents;
+      byCat.set(c.category, (byCat.get(c.category) ?? 0) + c.cents);
     }
   }
 

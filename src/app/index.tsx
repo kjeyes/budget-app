@@ -14,10 +14,13 @@ import {
   getMonthTransactions,
   insertTransactions,
 } from '../lib/db';
-import { categoryLabel, kindOf } from '../lib/rules';
+import { categoryLabel, classify } from '../lib/rules';
 import { currentMonthKey, formatMoney, monthLabel, summarizeMonth, type MonthSummary } from '../lib/summary';
 import type { Transaction } from '../lib/types';
 import { colors, common } from '../theme';
+
+/** How many transactions to show before "Show all". */
+const RECENT_COUNT = 10;
 
 export default function ThisMonthScreen() {
   const db = useSQLiteContext();
@@ -26,6 +29,12 @@ export default function ThisMonthScreen() {
   const [summary, setSummary] = useState<MonthSummary | null>(null);
   const [totalCount, setTotalCount] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+
+  function changeMonth(m: string) {
+    setMonth(m);
+    setShowAll(false);
+  }
 
   const load = useCallback(async () => {
     const txs = await getMonthTransactions(db, month);
@@ -97,7 +106,7 @@ export default function ThisMonthScreen() {
         </Pressable>
       </View>
 
-      <MonthSwitcher month={month} onChange={setMonth} />
+      <MonthSwitcher month={month} onChange={changeMonth} />
 
       {totalCount === 0 ? (
         <View style={common.card}>
@@ -139,23 +148,37 @@ export default function ThisMonthScreen() {
             )}
           </View>
 
-          <Text style={[common.sectionTitle, styles.listTitle]}>Transactions ({transactions.length})</Text>
+          <Text style={[common.sectionTitle, styles.listTitle]}>
+            {transactions.length > RECENT_COUNT && !showAll ? 'Recent transactions' : `Transactions (${transactions.length})`}
+          </Text>
         </>
       )}
     </View>
   );
 
+  const hiddenCount = showAll ? 0 : Math.max(0, transactions.length - RECENT_COUNT);
+  const visible = totalCount === 0 ? [] : showAll ? transactions : transactions.slice(0, RECENT_COUNT);
+
   const footer =
     totalCount > 0 ? (
-      <Pressable onPress={confirmDeleteAll} style={styles.deleteButton}>
-        <Text style={styles.deleteText}>Delete all data</Text>
-      </Pressable>
+      <View>
+        {transactions.length > RECENT_COUNT && (
+          <Pressable onPress={() => setShowAll(!showAll)} style={styles.showAllButton} accessibilityRole="button">
+            <Text style={styles.showAllText}>
+              {showAll ? 'Show fewer' : `Show all ${transactions.length} transactions (${hiddenCount} more)`}
+            </Text>
+          </Pressable>
+        )}
+        <Pressable onPress={confirmDeleteAll} style={styles.deleteButton}>
+          <Text style={styles.deleteText}>Delete all data</Text>
+        </Pressable>
+      </View>
     ) : undefined;
 
   return (
     <SafeAreaView style={common.screen} edges={['top', 'left', 'right']}>
       <FlatList
-        data={totalCount === 0 ? [] : transactions}
+        data={visible}
         keyExtractor={(t) => t.id}
         renderItem={({ item }) => <TransactionRow tx={item} />}
         ListHeaderComponent={header}
@@ -168,11 +191,12 @@ export default function ThisMonthScreen() {
 }
 
 function TransactionRow({ tx }: { tx: Transaction }) {
-  const isTransfer = kindOf(tx) === 'transfer';
+  const counted = classify(tx);
+  const isTransfer = counted.kind === 'transfer';
   const day = Number(tx.date.slice(8, 10));
   const details = [
     `${monthLabel(tx.date.slice(0, 7)).slice(0, 3)} ${day}`,
-    isTransfer ? 'Transfer · not counted' : categoryLabel(tx.category),
+    counted.note ?? categoryLabel(counted.category),
     tx.account,
   ].filter(Boolean);
 
@@ -225,6 +249,16 @@ const styles = StyleSheet.create({
   txMerchant: { fontSize: 15, color: colors.text },
   txDetails: { fontSize: 13, color: colors.muted, marginTop: 2 },
   txPositive: { color: colors.positive },
+  showAllButton: {
+    backgroundColor: colors.card,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.track,
+    alignItems: 'center',
+    paddingVertical: 14,
+    borderBottomLeftRadius: 14,
+    borderBottomRightRadius: 14,
+  },
+  showAllText: { color: colors.accent, fontSize: 15, fontWeight: '600' },
   deleteButton: { alignItems: 'center', marginTop: 28, padding: 12 },
   deleteText: { color: colors.danger, fontSize: 15 },
 });

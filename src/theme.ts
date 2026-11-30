@@ -7,10 +7,10 @@ export const colors = {
   muted: '#6B7280',
   accent: '#257DE0',
   track: '#E5E7EB',
-  /** Chart: money saved (blue) vs. overspent (red). */
-  saved: '#257DE0',
-  overspent: '#EC4647',
-  zeroLine: '#9CA3AF',
+  /** Money in vs. money out bars. */
+  moneyIn: '#257DE0',
+  moneyOut: '#F47230',
+  selectedRow: '#EEF4FD',
   /** Text for "spent more" / "spent less". Always shown with ▲/▼ too. */
   up: '#B91C1C',
   down: '#15803D',
@@ -20,7 +20,8 @@ export const colors = {
 
 export const common = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: 16, paddingBottom: 48 },
+  // Extra bottom space so the floating tab bar doesn't cover the last item.
+  content: { padding: 16, paddingBottom: 120 },
   title: { fontSize: 32, fontWeight: '700', color: colors.text },
   card: { backgroundColor: colors.card, borderRadius: 14, padding: 16, marginBottom: 12 },
   label: { fontSize: 14, color: colors.muted },

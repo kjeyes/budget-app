@@ -5,7 +5,7 @@ import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 
 import { MonthSwitcher } from '../components/MonthSwitcher';
-import { SavingsChart } from '../components/SavingsChart';
+import { MoneyInOut } from '../components/MoneyInOut';
 import { getAllTransactions } from '../lib/db';
 import { categoryLabel } from '../lib/rules';
 import { currentMonthKey, formatMoney, monthLabel, shiftMonth } from '../lib/summary';
@@ -78,21 +78,20 @@ export default function TrendsScreen() {
               )}
             </View>
 
-            {/* Savings over time */}
+            {/* Money in vs. money out */}
             <View style={common.card}>
-              <Text style={common.sectionTitle}>Saved each month</Text>
-              <Text style={[common.muted, styles.chartIntro]}>Income minus spending. Tap a bar to pick a month.</Text>
-              <SavingsChart months={chartMonths} selected={month} onSelect={setMonth} />
-              <View style={styles.divider} />
-              <Text style={styles.detail}>
-                {monthLabel(month)}: {formatMoney(selected.incomeCents)} came in, {formatMoney(selected.spentCents)} spent.
+              <Text style={common.sectionTitle}>Money in vs. money out</Text>
+              <Text style={[common.muted, styles.chartIntro]}>
+                When more goes out than comes in, the difference comes from savings, credit or loans.
               </Text>
-              <Text style={styles.detail}>
-                {selected.savedCents >= 0
-                  ? `You saved ${formatMoney(selected.savedCents)}.`
-                  : `You spent ${formatMoney(-selected.savedCents)} more than came in.`}
-              </Text>
-              {previous && <SavingsTrend diffCents={selected.savedCents - previous.savedCents} prevName={prevName} />}
+              <MoneyInOut months={chartMonths} selected={month} inProgress={thisMonth} onSelect={setMonth} />
+              {previous && (
+                <LeftOverTrend
+                  diffCents={selected.savedCents - previous.savedCents}
+                  monthName={monthLabel(month).split(' ')[0]}
+                  prevName={prevName}
+                />
+              )}
             </View>
 
             {/* Categories vs. last month */}
@@ -152,12 +151,13 @@ function AboveBelow({ label, diffCents, versus }: { label: string; diffCents: nu
   );
 }
 
-function SavingsTrend({ diffCents, prevName }: { diffCents: number; prevName: string }) {
-  if (diffCents === 0) return <Text style={styles.detail}>Same as {prevName}.</Text>;
+function LeftOverTrend({ diffCents, monthName, prevName }: { diffCents: number; monthName: string; prevName: string }) {
+  if (diffCents === 0) return <Text style={[styles.detail, styles.trend]}>Same as {prevName}.</Text>;
   const better = diffCents > 0;
   return (
-    <Text style={[styles.detail, { color: better ? colors.down : colors.up }]}>
-      {better ? '▲' : '▼'} Savings went {better ? 'up' : 'down'} {formatMoney(Math.abs(diffCents))} compared with {prevName}.
+    <Text style={[styles.detail, styles.trend]}>
+      <Text style={{ color: better ? colors.down : colors.up }}>{better ? '▲ Better' : '▼ Worse'}</Text> than {prevName}:{' '}
+      {monthName} had {formatMoney(Math.abs(diffCents))} {better ? 'more' : 'less'} left over.
     </Text>
   );
 }
@@ -174,10 +174,10 @@ function describeMonths(months: string[]): string {
 }
 
 const styles = StyleSheet.create({
-  chartIntro: { marginTop: -4, marginBottom: 14 },
-  divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.track, marginVertical: 12 },
+  chartIntro: { marginTop: -4, marginBottom: 6 },
   detail: { fontSize: 15, color: colors.text, lineHeight: 22 },
   aboveBelow: { marginTop: 8 },
+  trend: { marginTop: 10 },
   changeRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
