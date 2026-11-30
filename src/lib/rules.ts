@@ -5,8 +5,18 @@ import type { Kind, Transaction } from './types';
  * Edit these lists if something is being counted wrong.
  */
 
-/** Accounts that only hold savings. Anything in them is moving money, not spending. */
-const SAVINGS_ACCOUNTS: RegExp[] = [/savings/i, /emergency fund/i, /vault/i, /^travel$/i];
+/**
+ * Only checking and credit-card accounts count toward spending and income.
+ * Savings, vaults (Emergency Fund, Travel, Dental…) and investments are left out:
+ * money moving in or out of them is just moving your own money.
+ * If a new card or checking account isn't being counted, add a pattern for its name here.
+ */
+const COUNTED_ACCOUNTS: RegExp[] = [/checking/i, /ventureone/i, /credit/i, /\bcard\b/i];
+
+/** True if this account's transactions count. Rows with no account name always count. */
+export function isCountedAccount(account: string): boolean {
+  return account.trim() === '' || COUNTED_ACCOUNTS.some((re) => re.test(account));
+}
 
 /** Merchants that are really just money moving between your own accounts. */
 const TRANSFER_MERCHANTS: RegExp[] = [
@@ -59,7 +69,7 @@ export function classify(tx: Classifiable): Counted {
     return { kind: 'spending', category, cents: -amount };
   }
 
-  if (SAVINGS_ACCOUNTS.some((re) => re.test(tx.account))) return transfer();
+  if (!isCountedAccount(tx.account)) return transfer('Savings or investment account · not counted');
   if (TRANSFER_MERCHANTS.some((re) => re.test(tx.merchant))) return transfer();
 
   if (LOAN_APPS.some((re) => re.test(tx.merchant))) {

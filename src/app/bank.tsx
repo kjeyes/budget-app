@@ -5,6 +5,7 @@ import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 
 import { getBankAccounts, type BankAccount } from '../lib/db';
+import { isCountedAccount } from '../lib/rules';
 import { formatMoney } from '../lib/summary';
 import { connect, disconnect, getSyncInfo, syncNow, type SyncResult } from '../lib/sync';
 import { colors, common } from '../theme';
@@ -149,6 +150,10 @@ export default function BankScreen() {
 
             <View style={common.card}>
               <Text style={common.sectionTitle}>Accounts</Text>
+              <Text style={[common.muted, styles.accountsIntro]}>
+                Only checking and credit card accounts count toward spending. Moving money to or from savings isn’t
+                spending.
+              </Text>
               {accounts.length === 0 ? (
                 <Text style={common.muted}>No accounts yet. Tap Sync now.</Text>
               ) : (
@@ -156,7 +161,10 @@ export default function BankScreen() {
                   <View key={a.id} style={styles.accountRow}>
                     <View style={styles.accountLeft}>
                       <Text style={styles.accountName}>{a.name}</Text>
-                      {!!a.org && <Text style={common.muted}>{a.org}</Text>}
+                      <Text style={common.muted}>
+                        {a.org ? `${a.org} · ` : ''}
+                        {isCountedAccount(a.name) ? 'Counted in spending' : 'Not counted (savings or investment)'}
+                      </Text>
                     </View>
                     <Text style={common.money}>{formatMoney(a.balanceCents)}</Text>
                   </View>
@@ -207,6 +215,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.track,
   },
+  accountsIntro: { marginTop: -4, marginBottom: 4 },
   accountLeft: { flex: 1, marginRight: 12 },
   accountName: { fontSize: 15, color: colors.text },
   disconnect: { alignItems: 'center', marginTop: 20, padding: 12 },

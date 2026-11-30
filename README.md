@@ -20,8 +20,10 @@ npx tsx scripts/check-csv.ts ~/path/to/transactions.csv
 ## What counts as spending
 
 Rules live in `src/lib/rules.ts`:
-- **Not counted:** category `transfers`, savings accounts (Savings, Emergency Fund,
-  Vault, Travel), round-ups, credit-card payments, and cash-advance loans received.
+- **Only checking and credit-card accounts count.** Savings, vaults (Emergency Fund, Travel,
+  Dental…) and investments are left out (`COUNTED_ACCOUNTS`).
+- **Not counted:** category `transfers`,
+  round-ups, credit-card payments, and cash-advance loans received.
 - **Earnin repayments:** only the fee counts (as Financial), because what you bought
   with the advance was already counted. Set `COUNT_FULL_LOAN_REPAYMENT = true` to change.
 - **Apple Cash / Zelle / Cash App:** money sent counts as spending ("Sent to People");
