@@ -9,3 +9,4 @@ dist/
 
 # Personal financial data — never commit
 *.csv
+worker/site.generated.ts

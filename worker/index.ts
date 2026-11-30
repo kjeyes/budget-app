@@ -1,6 +1,6 @@
 /*
  * The budget server (a Cloudflare Worker).
- * - Serves the website (static files in ./dist)
+ * - Serves the website (built files embedded in site.generated.ts)
  * - /api/* : login, your data, bank sync, budget, and the widget summary
  * - Runs a SimpleFIN sync on a schedule (see "triggers" in wrangler.jsonc)
  */
@@ -24,6 +24,7 @@ import {
   setSetting,
   setTransactionCategory,
 } from './store';
+import { SITE } from './site.generated';
 import { connect, disconnect, isConnected, KEYS, syncNow, timeZoneOf } from './sync';
 
 const SESSION_DAYS = 180;
@@ -33,7 +34,7 @@ const MIN_PASSWORD_LENGTH = 10;
 export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
-    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    if (!url.pathname.startsWith('/api/')) return serveSite(url);
     try {
       return await handleApi(request, env, url);
     } catch (e) {
@@ -211,6 +212,31 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   }
 
   throw new HttpError(404, 'Not found.');
+}
+
+/* ---------- website files ---------- */
+
+const SECURITY_HEADERS: Record<string, string> = {
+  'Content-Security-Policy':
+    "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  'X-Frame-Options': 'DENY',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+};
+
+function serveSite(url: URL): Response {
+  // Any page that isn't a file gets the app (it handles #/month, #/budget… itself).
+  const file = SITE[url.pathname] ?? SITE['/index.html'];
+  const bytes = Uint8Array.from(atob(file.body), (c) => c.charCodeAt(0));
+  const hashed = url.pathname.startsWith('/assets/'); // file names change when content changes
+  return new Response(bytes, {
+    headers: {
+      'Content-Type': file.type,
+      'Cache-Control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
+      ...SECURITY_HEADERS,
+    },
+  });
 }
 
 /* ---------- widget ---------- */

@@ -4,19 +4,15 @@
   "name": "budget",
   "main": "worker/index.ts",
   "compatibility_date": "2026-11-01",
-  // The website (built into ./dist) is served as static files; /api/* runs the server code.
-  "assets": {
-    "directory": "./dist",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
-  },
+  "workers_dev": true, // the site lives at budget.<your-subdomain>.workers.dev
+  "preview_urls": false,
+  // The website is built into worker/site.generated.ts by `npm run build` and served by the worker.
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "budget",
-      // Filled in when the database is created in your Cloudflare account.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      // Your Cloudflare D1 database (an ID, not a secret).
+      "database_id": "9534761c-418d-47cd-a261-928ec8b07be3",
       "migrations_dir": "migrations"
     }
   ],
