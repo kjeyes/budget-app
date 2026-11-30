@@ -324,3 +324,11 @@ html, body { overflow-x: hidden; }
 .bill-row.late .bill-check { background: var(--c5); border-color: var(--c5); }
 .bill-row.paid .grow > div:first-child { color: var(--muted); }
 .suggestion { background: var(--accent-soft); }
+
+/* Made vs. spent */
+.ms { display: flex; gap: 12px; margin-top: 10px; }
+.ms > div { flex: 1; }
+.ms-amt { font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-size: 34px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.ms-bars { display: flex; flex-direction: column; gap: 5px; margin: 10px 0 10px; }
+.ms-bars span { display: block; height: 10px; border-radius: 0 6px 6px 0; min-width: 4px; }
+.ms-result { font-size: 18px; font-weight: 650; }

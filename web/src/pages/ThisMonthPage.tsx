@@ -31,6 +31,11 @@ const noCents = (c: number) => formatMoney(c).replace(/\.\d\d$/, '');
 const short = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 const GROUP_LABEL: Record<Group, string> = { bills: 'Bills', needs: 'Needs', wants: 'Wants' };
 
+/** Money in over a whole (past) period. */
+function groupInMade(txs: Transaction[]): number {
+  return txs.reduce((s, t) => (classify(t).kind === 'income' ? s + classify(t).cents : s), 0);
+}
+
 export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => Promise<void> }) {
   const thisMonth = currentMonthKey();
   const [month, setMonth] = useState(thisMonth);
@@ -120,6 +125,10 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
   const spent = groups.bills + groups.needs + groups.wants;
   const daysToPayday = period && isNow ? daysBetween(todayKey, period.end) + 1 : null;
   const left = insight.leftCents;
+  // Made = money in (paychecks, money from people…), Spent = bills + needs + wants (so far, if this is the current period)
+  const made = isNow ? insight.inCents : groupInMade(rangeTxs);
+  const spentSoFar = isNow ? insight.spentCents : spent;
+  const msMax = Math.max(1, made, spentSoFar);
 
   async function act(fn: () => Promise<unknown>) {
     try {
@@ -149,22 +158,7 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
   return (
     <main className="page">
       <div className="muted">{now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</div>
-      <h1>{period ? (isNow ? 'This paycheck' : 'Pay period') : isNow ? 'This month' : monthLabel(month).split(' ')[0]}</h1>
-      {periods.length > 0 && (
-        <div className="segmented" role="group" aria-label="View" style={{ margin: '4px 0 12px' }}>
-          <button className={view === 'period' ? 'on' : ''} onClick={() => setView('period')}>Pay period</button>
-          <button className={view === 'month' ? 'on' : ''} onClick={() => setView('month')}>Month</button>
-        </div>
-      )}
-      {period ? (
-        <div className="month-switcher">
-          <button onClick={() => setPeriodIdx(Math.max(0, idx - 1))} disabled={idx === 0} aria-label="Previous pay period">‹</button>
-          <span>{periodLabel(period)}</span>
-          <button onClick={() => setPeriodIdx(Math.min(periods.length - 1, idx + 1))} disabled={idx === periods.length - 1} aria-label="Next pay period">›</button>
-        </div>
-      ) : (
-        <MonthSwitcher month={month} onChange={setMonth} />
-      )}
+      <h1>Home</h1>
       {error && <div className="banner error">{error}</div>}
 
       {data.transactions.length === 0 ? (
@@ -176,32 +170,57 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
         </div>
       ) : (
         <>
-          {/* What's left — worked out for you */}
+          {/* Made vs. spent — per pay period or per month */}
           <section className="card hero">
-            {isNow ? (
-              <>
-                <div className="label">{left >= 0 ? `Left from this ${word}` : `Past this ${word} by`}</div>
-                <div className="hero-amount" style={left < 0 ? { color: 'var(--up)' } : undefined}>
-                  <SplitMoney cents={Math.abs(left)} />
-                </div>
-                <div className="status">
-                  {left > 0 && insight.daysLeft > 0 && `≈ ${noCents(insight.perDayCents)}/day`}
-                  {daysToPayday !== null && `${left > 0 ? ' · ' : ''}payday in ${daysToPayday} day${daysToPayday === 1 ? '' : 's'}`}
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="label">Spent</div>
-                <div className="hero-amount"><SplitMoney cents={spent} /></div>
-              </>
+            {periods.length > 0 && (
+              <div className="segmented" role="group" aria-label="View" style={{ marginTop: 0 }}>
+                <button className={view === 'period' ? 'on' : ''} onClick={() => setView('period')}>Pay period</button>
+                <button className={view === 'month' ? 'on' : ''} onClick={() => setView('month')}>Month</button>
+              </div>
             )}
-            <div className="hero-split num">
-              <div><span className="label">In</span><strong>{noCents(insight.inCents)}</strong></div>
-              <div><span className="label">Spent</span><strong>{noCents(isNow ? insight.spentCents : spent)}</strong></div>
-              {isNow && insight.billsDueCents > 0 && (
-                <div><span className="label">Bills to come</span><strong>{noCents(insight.billsDueCents)}</strong></div>
-              )}
+            {period ? (
+              <div className="month-switcher" style={{ margin: '10px 0 4px' }}>
+                <button onClick={() => setPeriodIdx(Math.max(0, idx - 1))} disabled={idx === 0} aria-label="Previous pay period">‹</button>
+                <span>{periodLabel(period)}</span>
+                <button onClick={() => setPeriodIdx(Math.min(periods.length - 1, idx + 1))} disabled={idx === periods.length - 1} aria-label="Next pay period">›</button>
+              </div>
+            ) : (
+              <div style={{ margin: '10px 0 4px' }}>
+                <MonthSwitcher month={month} onChange={setMonth} />
+              </div>
+            )}
+
+            <div className="ms">
+              <div>
+                <div className="label">Made</div>
+                <div className="ms-amt">{noCents(made)}</div>
+              </div>
+              <div>
+                <div className="label">Spent</div>
+                <div className="ms-amt">{noCents(spentSoFar)}</div>
+              </div>
             </div>
+            <div className="ms-bars" aria-hidden="true">
+              <span style={{ width: `${(made / msMax) * 100}%`, background: 'var(--money-in)' }} />
+              <span style={{ width: `${(spentSoFar / msMax) * 100}%`, background: 'var(--money-out)' }} />
+            </div>
+            <div className={`ms-result ${made - spentSoFar >= 0 ? 'down' : 'up'}`}>
+              {made - spentSoFar >= 0
+                ? `${noCents(made - spentSoFar)} ${isNow ? 'left' : 'left over'}`
+                : `${noCents(spentSoFar - made)} more than you made`}
+            </div>
+            {isNow && (
+              <div className="muted" style={{ marginTop: 4 }}>
+                {insight.billsDueCents > 0 && (
+                  <>
+                    {left >= 0 ? `${noCents(left)} after` : `Short ${noCents(-left)} with`} {noCents(insight.billsDueCents)} in bills still to come
+                    {' · '}
+                  </>
+                )}
+                {left > 0 && insight.daysLeft > 0 && `≈ ${noCents(insight.perDayCents)}/day · `}
+                {daysToPayday !== null ? `payday in ${daysToPayday} day${daysToPayday === 1 ? '' : 's'}` : insight.daysLeft === 0 ? 'last day of the month' : `${insight.daysLeft} day${insight.daysLeft === 1 ? '' : 's'} left this month`}
+              </div>
+            )}
           </section>
 
           {isNow && nudges.length > 0 && (
