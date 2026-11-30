@@ -130,6 +130,19 @@ export function BillsPage({ data, reload }: { data: AppData; reload: () => Promi
         </section>
       )}
 
+      {/* Finished goals (tucked away) */}
+      {data.goals.some((g) => g.doneOn) && (
+        <details className="card">
+          <summary><strong>Finished goals</strong> <span className="muted">· {data.goals.filter((g) => g.doneOn).length}</span></summary>
+          {data.goals.filter((g) => g.doneOn).map((g) => (
+            <div key={g.id} className="row">
+              <span className="grow">🎉 {g.name}</span>
+              <span className="muted" style={{ fontSize: 13 }}>{short(g.doneOn!)}</span>
+            </div>
+          ))}
+        </details>
+      )}
+
       {/* Which things count as bills */}
       <details className="card">
         <summary>

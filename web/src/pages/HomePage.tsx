@@ -9,7 +9,9 @@ import type { Transaction } from '../../../shared/types';
 import { api, type AppData } from '../api';
 import { makeCategoryColors } from '../categoryStyle';
 import { allCategories, CategorySheet } from '../components/CategorySheet';
+import { GoalCards, GoalSheet } from '../components/Goals';
 import { PaycheckDonut } from '../components/PaycheckDonut';
+import type { Goal } from '../../../shared/goals';
 import { RangePicker } from '../components/RangePicker';
 import { groupTotals } from '../../../shared/buckets';
 import { TransactionList } from '../components/TransactionList';
@@ -36,6 +38,7 @@ export function HomePage({ data, reload }: { data: AppData; reload: () => Promis
   const m = useMoney(data, r);
   const [picking, setPicking] = useState<Transaction | null>(null);
   const [allNudges, setAllNudges] = useState(false);
+  const [editingGoal, setEditingGoal] = useState<Goal | 'new' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const colors = makeCategoryColors(data.transactions);
   const { insight, made, spent, bills } = m;
@@ -114,6 +117,10 @@ export function HomePage({ data, reload }: { data: AppData; reload: () => Promis
             )}
           </section>
 
+          {/* Your goals (only the ones you set up) */}
+          <GoalCards data={data} bucketer={m.bucketer} today={r.today} onEdit={setEditingGoal} act={act} />
+          <button className="link-btn add-goal" onClick={() => setEditingGoal('new')}>+ Add a goal</button>
+
           {/* A few heads-ups, each with "Got it" */}
           {data.showHeadsUp && m.nudges.length > 0 && (
             <section className="card">
@@ -176,6 +183,9 @@ export function HomePage({ data, reload }: { data: AppData; reload: () => Promis
         </>
       )}
 
+      {editingGoal && (
+        <GoalSheet data={data} goal={editingGoal === 'new' ? null : editingGoal} today={r.today} onClose={() => setEditingGoal(null)} onSaved={reload} />
+      )}
     </main>
   );
 }

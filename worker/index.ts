@@ -136,6 +136,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
         planOverrides: JSON.parse((await getSetting(db, 'plan_overrides')) ?? '{}'),
         hiddenNudges: JSON.parse((await getSetting(db, 'hidden_nudges')) ?? '{}'),
         showHeadsUp: (await getSetting(db, 'show_heads_up')) === 'on', // off unless you turn it on in Settings
+        goals: JSON.parse((await getSetting(db, 'goals')) ?? '[]'),
         billOverrides: JSON.parse((await getSetting(db, 'bill_overrides')) ?? '{}'),
         categories: JSON.parse((await getSetting(db, 'categories')) ?? 'null'),
         dismissedSuggestions: JSON.parse((await getSetting(db, 'dismissed_suggestions')) ?? '[]'),
@@ -294,6 +295,25 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       if (Object.keys(o).length) all[id] = o;
       else delete all[id];
       await setSetting(db, 'plan_overrides', JSON.stringify(all));
+      return json({ ok: true });
+    }
+
+    case 'POST /api/goals/save': {
+      // Add or change one of your goals
+      const { goal } = await readJson<{ goal?: Record<string, unknown> }>(request);
+      const g = cleanGoal(goal);
+      const goals = JSON.parse((await getSetting(db, 'goals')) ?? '[]') as { id: string }[];
+      const i = goals.findIndex((x) => x.id === g.id);
+      if (i >= 0) goals[i] = g;
+      else goals.push(g);
+      await setSetting(db, 'goals', JSON.stringify(goals.slice(-50)));
+      return json({ ok: true });
+    }
+
+    case 'POST /api/goals/delete': {
+      const { id } = await readJson<{ id?: string }>(request);
+      const goals = JSON.parse((await getSetting(db, 'goals')) ?? '[]') as { id: string }[];
+      await setSetting(db, 'goals', JSON.stringify(goals.filter((x) => x.id !== id)));
       return json({ ok: true });
     }
 
@@ -494,6 +514,31 @@ async function saveTimeZone(db: D1Database, timeZone: string | undefined): Promi
 }
 
 /* ---------- helpers ---------- */
+
+/** Keeps only the known goal fields, with sensible limits. */
+function cleanGoal(input: Record<string, unknown> | undefined) {
+  if (!input || typeof input !== 'object') throw new HttpError(400, 'Invalid goal.');
+  const str = (v: unknown, max = 80) => (typeof v === 'string' ? v.trim().slice(0, max) : undefined);
+  const cents = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) < 100_000_000 ? (v as number) : undefined);
+  const date = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+  const type = ['payoff', 'save', 'spend'].includes(input.type as string) ? (input.type as string) : null;
+  const id = str(input.id, 40);
+  const name = str(input.name, 60);
+  if (!type || !id || !/^[a-z0-9-]+$/.test(id) || !name) throw new HttpError(400, 'Invalid goal.');
+  return {
+    id,
+    type,
+    name,
+    accountId: str(input.accountId, 100),
+    startCents: cents(input.startCents),
+    targetCents: cents(input.targetCents),
+    targetDate: date(input.targetDate),
+    bucket: typeof input.bucket === 'string' && /^[a-z_]{2,40}$/.test(input.bucket) ? input.bucket : undefined,
+    per: input.per === 'month' ? 'month' : 'period',
+    createdOn: date(input.createdOn) ?? new Date().toISOString().slice(0, 10),
+    doneOn: date(input.doneOn),
+  };
+}
 
 /** Loads your saved category names and Need/Want choices for this request. */
 async function loadCategories(db: D1Database): Promise<void> {

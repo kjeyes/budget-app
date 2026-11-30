@@ -1,4 +1,5 @@
 import type { CategoryDef } from '../../shared/categories';
+import type { Goal } from '../../shared/goals';
 import type { BankAccount, Transaction } from '../../shared/types';
 export type { BankAccount };
 
@@ -41,6 +42,8 @@ export type AppData = {
   hiddenNudges: Record<string, string>;
   /** Show the "Heads up" notes on Home (Settings toggle). */
   showHeadsUp: boolean;
+  /** Goals you set up (pay off a card, save up, spend less). */
+  goals: Goal[];
   /** Merchant key -> true (is a bill) / false (not a bill). */
   billOverrides: Record<string, boolean>;
   /** Your custom category list (null = defaults). */
@@ -87,6 +90,8 @@ export const api = {
   setPlan: (id: string, change: { done?: boolean | null; left?: number | null }) => call('POST', '/api/plan', { id, ...change }),
   hideNudge: (id: string, until: string) => call('POST', '/api/nudge/hide', { id, until }),
   setPrefs: (prefs: { showHeadsUp?: boolean }) => call('POST', '/api/prefs', prefs),
+  saveGoal: (goal: Goal) => call('POST', '/api/goals/save', { goal }),
+  deleteGoal: (id: string) => call('POST', '/api/goals/delete', { id }),
   bank: () => call<BankInfo>('GET', '/api/bank'),
   connectBank: (setupToken: string) => call<{ added: number; warnings: string[] }>('POST', '/api/bank/connect', { setupToken }),
   syncBank: () => call<{ added: number; warnings: string[] }>('POST', '/api/bank/sync', {}),
