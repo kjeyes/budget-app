@@ -15,6 +15,8 @@ export type Suggestion = {
   merchants: string[];
   count: number;
   cents: number;
+  /** The purchases this suggestion covers, newest first (for reviewing one by one). */
+  transactions: Transaction[];
 };
 
 /** Name ideas by merchant name (first match wins), then by the bank's category. */
@@ -51,10 +53,15 @@ export function suggestCategories(transactions: Transaction[], b: Bucketer, exis
     if (!idea) continue;
     const [name, kind] = idea as [string, 'need' | 'want'];
     const id = categoryKey(name);
-    const g = groups.get(id) ?? { id, name, kind, merchants: [], count: 0, cents: 0 };
+    // Places you already said no to for this suggestion stay out of it
+    const mk = merchantKey(t.merchant);
+    const same = existing.find((e) => e.key === id || e.name.toLowerCase() === name.toLowerCase());
+    if (dismissed.includes(`${id}:${mk}`) || (same && dismissed.includes(`${same.key}:${mk}`))) continue;
+    const g = groups.get(id) ?? { id, name, kind, merchants: [], count: 0, cents: 0, transactions: [] };
     if (!g.merchants.includes(t.merchant) && !g.merchants.some((m) => merchantKey(m) === merchantKey(t.merchant))) g.merchants.push(t.merchant);
     g.count++;
     g.cents += c.cents;
+    g.transactions.push(t);
     groups.set(id, g);
   }
   return [...groups.values()]

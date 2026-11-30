@@ -228,10 +228,44 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       return json({ ok: true });
     }
 
+    case 'POST /api/suggestions/apply': {
+      // Your answers from reviewing a suggestion
+      const body = await readJson<{
+        key?: string;
+        name?: string;
+        kind?: string;
+        allFrom?: string[];
+        transactionIds?: string[];
+        skipMerchants?: string[];
+      }>(request);
+      const key = body.key ?? '';
+      const name = (body.name ?? '').trim().slice(0, 40);
+      if (!/^[a-z_]{2,40}$/.test(key) || !name || SPECIAL_CATEGORIES.has(key)) throw new HttpError(400, 'Invalid category.');
+      const ids = (body.transactionIds ?? []).slice(0, 500);
+      const all = (body.allFrom ?? []).slice(0, 50);
+      if (ids.length || all.length) {
+        const list = cleanCategories(JSON.parse((await getSetting(db, 'categories')) ?? '[]'));
+        if (!list.some((c) => c.key === key)) list.push({ key, name, kind: body.kind === 'need' ? 'need' : 'want', sub: true });
+        await setSetting(db, 'categories', JSON.stringify(list));
+        await loadCategories(db);
+      }
+      for (const m of all) await saveCategoryRule(db, String(m), key); // all purchases from this place, now and in future
+      const upd = db.prepare('UPDATE transactions SET category = ?, user_category = 1 WHERE id = ?');
+      for (let i = 0; i < ids.length; i += 100) await db.batch(ids.slice(i, i + 100).map((id) => upd.bind(key, String(id))));
+      // Places you looked at but didn't move entirely: don't suggest them for this category again
+      const dismissed = JSON.parse((await getSetting(db, 'dismissed_suggestions')) ?? '[]') as string[];
+      for (const m of (body.skipMerchants ?? []).slice(0, 100)) {
+        const entry = `${key}:${merchantKey(String(m))}`;
+        if (!dismissed.includes(entry)) dismissed.push(entry);
+      }
+      await setSetting(db, 'dismissed_suggestions', JSON.stringify(dismissed.slice(-2000)));
+      return json({ ok: true });
+    }
+
     case 'POST /api/suggestions/dismiss': {
       const { id } = await readJson<{ id?: string }>(request);
       const list = JSON.parse((await getSetting(db, 'dismissed_suggestions')) ?? '[]') as string[];
-      if (id && /^[a-z_]{2,40}$/.test(id) && !list.includes(id)) list.push(id);
+      if (id && /^[a-z_]{2,40}(:[a-z ]{1,80})?$/.test(id) && !list.includes(id)) list.push(id);
       await setSetting(db, 'dismissed_suggestions', JSON.stringify(list));
       return json({ ok: true });
     }

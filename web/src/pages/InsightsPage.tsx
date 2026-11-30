@@ -11,6 +11,8 @@ import { currentMonthKey, formatMoney } from '../../../shared/summary';
 import { api, type AppData } from '../api';
 import { CategoryIcon, makeCategoryColors } from '../categoryStyle';
 import { BillsEditor } from '../components/BillsEditor';
+import { SuggestionReview } from '../components/SuggestionReview';
+import type { Suggestion } from '../../../shared/suggestions';
 
 const noCents = (c: number) => formatMoney(c).replace(/\.\d\d$/, '');
 const median = (xs: number[]) => {
@@ -49,6 +51,7 @@ export function InsightsPage({ data, reload }: { data: AppData; reload: () => Pr
     };
   }, [data.transactions, data.billOverrides, data.categories, data.dismissedSuggestions, today]);
   const [error, setError] = useState<string | null>(null);
+  const [reviewing, setReviewing] = useState<Suggestion | null>(null);
   const act = async (fn: () => Promise<unknown>) => {
     try {
       await fn();
@@ -101,7 +104,7 @@ export function InsightsPage({ data, reload }: { data: AppData; reload: () => Pr
       {learned.suggestions.length > 0 && (
         <section className="card">
           <h2>Suggested categories</h2>
-          <p className="muted" style={{ marginTop: -4 }}>Optional. “No thanks” keeps those purchases in Needs or Wants without a category.</p>
+          <p className="muted" style={{ marginTop: -4 }}>Optional. Tap Review to pick which purchases go in. “No thanks” keeps them in Needs or Wants.</p>
           {learned.suggestions.map((s) => (
             <div key={s.id} className="row" style={{ alignItems: 'flex-start' }}>
               <div className="grow">
@@ -114,7 +117,7 @@ export function InsightsPage({ data, reload }: { data: AppData; reload: () => Pr
                 </div>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <button className="mini-btn" onClick={() => act(() => api.acceptSuggestion({ key: s.id, name: s.name, kind: s.kind, merchants: s.merchants }))}>Add</button>
+                <button className="mini-btn" onClick={() => setReviewing(s)}>Review</button>
                 <button className="mini-btn" style={{ background: 'transparent', color: 'var(--muted)' }} onClick={() => act(() => api.dismissSuggestion(s.id))}>No thanks</button>
               </div>
             </div>
@@ -128,6 +131,8 @@ export function InsightsPage({ data, reload }: { data: AppData; reload: () => Pr
           build a cushion so you won’t need them.
         </div>
       )}
+
+      {reviewing && <SuggestionReview suggestion={reviewing} onClose={() => setReviewing(null)} onSaved={reload} />}
 
       <details className="card" open>
         <summary>

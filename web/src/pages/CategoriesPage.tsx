@@ -95,7 +95,13 @@ export function CategoriesPage({ data, reload }: { data: AppData; reload: () => 
 
   let sheetTarget: SheetTarget | null = null;
   if (pickingTx) {
-    sheetTarget = { merchant: pickingTx.merchant, id: pickingTx.id, subtitle: `${formatMoney(pickingTx.amountCents)} · ${pickingTx.date}`, current: classify(pickingTx).category };
+    sheetTarget = {
+      merchant: pickingTx.merchant,
+      id: pickingTx.id,
+      subtitle: `${formatMoney(pickingTx.amountCents)} · ${pickingTx.date}`,
+      current: classify(pickingTx).category,
+      sameMerchantCount: data.transactions.filter((t) => merchantKey(t.merchant) === merchantKey(pickingTx.merchant)).length,
+    };
   } else if (om) {
     sheetTarget = {
       merchant: om.merchant,

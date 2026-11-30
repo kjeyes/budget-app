@@ -13,6 +13,8 @@ export type SheetTarget = {
   current: string;
   /** Present to show the "Is this a bill?" choice. */
   bill?: { auto: boolean; override: boolean | undefined };
+  /** How many purchases this merchant has — if more than 1, you're asked "all of them?" */
+  sameMerchantCount?: number;
 };
 
 type Props = {
@@ -34,11 +36,12 @@ const optionLabel = (c: string) => OPTION_LABEL[c] ?? categoryLabel(c);
 
 /** Slides up to change a category (for one purchase or every purchase from a merchant). */
 export function CategorySheet({ target, categories, onPick, onBill, onClose }: Props) {
-  const [applyToAll, setApplyToAll] = useState(true);
   const [search, setSearch] = useState('');
+  const [pending, setPending] = useState<string | null>(null); // category waiting for "all or just this one?"
 
   useEffect(() => {
     setSearch('');
+    setPending(null);
     if (!target) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
@@ -50,7 +53,9 @@ export function CategorySheet({ target, categories, onPick, onBill, onClose }: P
   const shown = q ? categories.filter((c) => optionLabel(c).toLowerCase().includes(q)) : categories;
   const newKey = categoryKey(search);
   const canCreate = newKey.length >= 2 && !categories.includes(newKey);
-  const forAll = !target.id || applyToAll;
+  const many = !!target.id && (target.sameMerchantCount ?? 0) > 1;
+  /** One purchase: ask about the rest from this place. A whole merchant: apply to all. */
+  const choose = (c: string) => (many ? setPending(c) : onPick(c, !target.id));
 
   return (
     <div className="sheet-backdrop" onClick={onClose}>
@@ -85,12 +90,6 @@ export function CategorySheet({ target, categories, onPick, onBill, onClose }: P
           </div>
         )}
 
-        {target.id && (
-          <label className="toggle-row">
-            <span>Use for every “{target.merchant}” purchase, now and in future</span>
-            <input type="checkbox" checked={applyToAll} onChange={(e) => setApplyToAll(e.target.checked)} />
-          </label>
-        )}
         {!target.id && <p className="muted" style={{ marginTop: 0 }}>Changes every purchase from this merchant, now and in future.</p>}
 
         <input
@@ -110,7 +109,7 @@ export function CategorySheet({ target, categories, onPick, onBill, onClose }: P
                 onClick={async () => {
                   // Make the new category (inside Needs or Wants), then use it
                   await api.acceptSuggestion({ key: newKey, name: search.trim(), kind, merchants: [] });
-                  onPick(newKey, forAll);
+                  choose(newKey);
                 }}
               >
                 <span>
@@ -119,13 +118,26 @@ export function CategorySheet({ target, categories, onPick, onBill, onClose }: P
               </button>
             ))}
           {shown.map((c) => (
-            <button key={c} className="option" onClick={() => onPick(c, forAll)} aria-pressed={c === target.current}>
+            <button key={c} className="option" onClick={() => choose(c)} aria-pressed={c === target.current}>
               <span>{optionLabel(c)}</span>
               {c === target.current && <span className="check">✓</span>}
             </button>
           ))}
           {shown.length === 0 && !canCreate && <div className="option muted">No matching category.</div>}
         </div>
+
+        {pending && (
+          <div className="ask-backdrop" onClick={() => setPending(null)}>
+            <div className="ask" role="alertdialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+              <h2 style={{ marginBottom: 6 }}>All {target.merchant} purchases?</h2>
+              <p className="muted" style={{ marginTop: 0 }}>
+                Put all {target.sameMerchantCount} {target.merchant} purchases in {optionLabel(pending).replace(' — no category', 's')}? Future ones will go there too.
+              </p>
+              <button className="btn block" onClick={() => onPick(pending, true)}>Yes, all {target.merchant}</button>
+              <button className="btn secondary block mt" onClick={() => onPick(pending, false)}>Just this one</button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

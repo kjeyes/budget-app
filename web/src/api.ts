@@ -75,6 +75,8 @@ export const api = {
   saveCategories: (categories: CategoryDef[]) => call('PUT', '/api/categories', { categories }),
   acceptSuggestion: (s: { key: string; name: string; kind: 'need' | 'want'; merchants: string[] }) => call('POST', '/api/suggestions/accept', s),
   dismissSuggestion: (id: string) => call('POST', '/api/suggestions/dismiss', { id }),
+  applySuggestion: (a: { key: string; name: string; kind: 'need' | 'want'; allFrom: string[]; transactionIds: string[]; skipMerchants: string[] }) =>
+    call('POST', '/api/suggestions/apply', a),
   deleteCategory: (key: string, moveTo: string, categories: CategoryDef[]) =>
     call<{ moved: number }>('POST', '/api/categories/delete', { key, moveTo, categories }),
   saveBudgets: (budgets: Record<string, number>, plan: SavedPlan | null) => call('PUT', '/api/budgets', { budgets, plan }),

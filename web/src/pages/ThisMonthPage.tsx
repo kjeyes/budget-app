@@ -14,7 +14,10 @@ import { allCategories, CategorySheet } from '../components/CategorySheet';
 import { DailyBars } from '../components/DailyBars';
 import { Donut, type Slice } from '../components/Donut';
 import { MonthSwitcher } from '../components/MonthSwitcher';
+import { SuggestionReview } from '../components/SuggestionReview';
 import { TransactionList } from '../components/TransactionList';
+import { merchantKey } from '../../../shared/categorize';
+import type { Suggestion } from '../../../shared/suggestions';
 
 /** $1,234.56 -> big "$1,234" + small ".56" */
 function SplitMoney({ cents }: { cents: number }) {
@@ -45,6 +48,7 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
   const [error, setError] = useState<string | null>(null);
   const [allCards, setAllCards] = useState(false);
   const [allBills, setAllBills] = useState(false);
+  const [reviewing, setReviewing] = useState<Suggestion | null>(null);
 
   const now = new Date();
   const todayKey = `${thisMonth}-${String(now.getDate()).padStart(2, '0')}`;
@@ -281,8 +285,8 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
                 {' '}— {suggestion.count} purchases, {noCents(suggestion.cents)}. Make a “<strong>{suggestion.name}</strong>” category for them under {suggestion.kind === 'need' ? 'Needs' : 'Wants'}?
               </p>
               <div style={{ display: 'flex', gap: 8 }}>
-                <button className="btn" style={{ flex: 1 }} onClick={() => act(() => api.acceptSuggestion({ key: suggestion.id, name: suggestion.name, kind: suggestion.kind, merchants: suggestion.merchants }))}>
-                  Add
+                <button className="btn" style={{ flex: 1 }} onClick={() => setReviewing(suggestion)}>
+                  Review
                 </button>
                 <button className="btn secondary" style={{ flex: 1 }} onClick={() => act(() => api.dismissSuggestion(suggestion.id))}>
                   No thanks
@@ -379,6 +383,8 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
         </div>
       )}
 
+      {reviewing && <SuggestionReview suggestion={reviewing} onClose={() => setReviewing(null)} onSaved={reload} />}
+
       <CategorySheet
         target={
           picking
@@ -386,7 +392,8 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
                 const b = bucketer.bucketOf(picking);
                 const c = classify(picking);
                 const current = c.kind === 'transfer' ? 'transfers' : b === 'bills' || b === null ? (isNeed(c.category) ? 'needs' : 'wants') : b;
-                return { merchant: picking.merchant, id: picking.id, subtitle: `${formatMoney(picking.amountCents)} · ${picking.date}`, current };
+                const sameMerchantCount = data.transactions.filter((t) => merchantKey(t.merchant) === merchantKey(picking.merchant)).length;
+                return { merchant: picking.merchant, id: picking.id, subtitle: `${formatMoney(picking.amountCents)} · ${picking.date}`, current, sameMerchantCount };
               })()
             : null
         }
