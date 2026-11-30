@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { budgetTotal } from '../../../shared/budget';
-import { computeOnTrack } from '../../../shared/ontrack';
+import { categoryDefs } from '../../../shared/categories';
+import { computeInsight, lastPeriodRecap, type Nudge } from '../../../shared/insights';
+import { daysBetween, payPeriods, periodLabel } from '../../../shared/payperiod';
 import { categoryLabel, classify } from '../../../shared/rules';
 import { currentMonthKey, formatMoney, monthLabel, summarizeMonth } from '../../../shared/summary';
 import type { Transaction } from '../../../shared/types';
@@ -8,12 +9,10 @@ import { api, type AppData } from '../api';
 import { CategoryIcon, makeCategoryColors } from '../categoryStyle';
 import { allCategories, CategorySheet } from '../components/CategorySheet';
 import { DailyBars } from '../components/DailyBars';
-import { ensureCategory } from './CategoriesPage';
-import { categoryDefs } from '../../../shared/categories';
-import { daysBetween, payPeriods, periodBudget, periodLabel, scaleToPeriod } from '../../../shared/payperiod';
 import { Donut, type Slice } from '../components/Donut';
 import { MonthSwitcher } from '../components/MonthSwitcher';
 import { TransactionList } from '../components/TransactionList';
+import { ensureCategory } from './CategoriesPage';
 
 /** $1,234.56 -> big "$1,234" + small ".56" */
 function SplitMoney({ cents }: { cents: number }) {
@@ -26,13 +25,15 @@ function SplitMoney({ cents }: { cents: number }) {
   );
 }
 
+const noCents = (c: number) => formatMoney(c).replace(/\.\d\d$/, '');
+
 export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => Promise<void> }) {
   const thisMonth = currentMonthKey();
   const [month, setMonth] = useState(thisMonth);
   const [picking, setPicking] = useState<Transaction | null>(null);
   const [openCategory, setOpenCategory] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [allEnvelopes, setAllEnvelopes] = useState(false);
+  const [allCards, setAllCards] = useState(false);
 
   const now = new Date();
   const todayKey = `${thisMonth}-${String(now.getDate()).padStart(2, '0')}`;
@@ -55,63 +56,52 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
     }
   };
   const [periodIdx, setPeriodIdx] = useState<number | null>(null); // null = current pay period
-  const period = view === 'period' && periods.length > 0 ? periods[periodIdx ?? periods.length - 1] : null;
+  const idx = periodIdx ?? periods.length - 1;
+  const period = view === 'period' && periods.length > 0 ? periods[idx] : null;
   const [my, mm] = month.split('-').map(Number);
   const range = period ?? { start: `${month}-01`, end: `${month}-${String(new Date(my, mm, 0).getDate()).padStart(2, '0')}` };
-  const span = period ? 'this paycheck' : 'this month';
+  const word = period ? 'paycheck' : 'month';
+  const isNow = todayKey >= range.start && todayKey <= range.end;
 
-  const monthTxs = useMemo(
+  const rangeTxs = useMemo(
     () => data.transactions.filter((t) => t.date >= range.start && t.date <= range.end),
     [data.transactions, range.start, range.end]
   );
-  const summary = useMemo(() => summarizeMonth(monthTxs), [monthTxs]);
+  const summary = useMemo(() => summarizeMonth(rangeTxs), [rangeTxs]);
   const categories = useMemo(() => allCategories(data.transactions), [data.transactions]);
   const colors = useMemo(() => makeCategoryColors(data.transactions), [data.transactions]);
 
-  // Budgets for this view: monthly, or scaled to the pay period's length
-  const budgets = useMemo(() => (period ? periodBudget(data.budgets, period) : data.budgets), [period, data.budgets]);
-  const budget = budgetTotal(budgets);
-  const isNow = todayKey >= range.start && todayKey <= range.end;
-  const onTrack = useMemo(
+  // What the app has noticed — no budgets needed
+  const insight = useMemo(
     () =>
-      isNow && budget > 0
-        ? computeOnTrack({
-            budgets,
-            monthTransactions: monthTxs.filter((t) => t.date <= todayKey),
-            allTransactions: data.transactions,
-            savingsGoalCents: period ? scaleToPeriod(data.plan?.savingsCents ?? 0, period) : data.plan?.savingsCents ?? 0,
-            debtGoalCents: period ? scaleToPeriod(data.plan?.debtPaymentCents ?? 0, period) : data.plan?.debtPaymentCents ?? 0,
-            today: todayKey,
-            endDate: period?.end,
-          })
-        : null,
-    [isNow, budget, budgets, data, monthTxs, todayKey, period]
+      computeInsight({
+        transactions: data.transactions,
+        start: range.start,
+        end: range.end,
+        today: todayKey,
+        billOverrides: data.billOverrides,
+        payPeriod: !!period,
+      }),
+    [data.transactions, data.billOverrides, range.start, range.end, todayKey, period]
   );
+  const nudges: Nudge[] = [...insight.nudges];
+  const recap = period && isNow ? lastPeriodRecap(data.transactions, periods) : null;
+  if (recap && daysBetween(range.start, todayKey) <= 3) {
+    nudges.unshift({
+      tone: recap.cents >= 0 ? 'good' : 'info',
+      text: recap.cents >= 0 ? `Last paycheck (${recap.label}) you ended ${noCents(recap.cents)} ahead.` : `Last paycheck (${recap.label}) went ${noCents(-recap.cents)} past what came in.`,
+    });
+  }
 
-  // Donut: top 5 categories + everything else as "Other"
   const slices: Slice[] = useMemo(() => {
-    const top = summary.byCategory.slice(0, 5).map((c) => ({
-      key: c.category,
-      label: categoryLabel(c.category),
-      cents: c.cents,
-      color: colors(c.category).color,
-    }));
+    const top = summary.byCategory.slice(0, 5).map((c) => ({ key: c.category, label: categoryLabel(c.category), cents: c.cents, color: colors(c.category).color }));
     const rest = summary.byCategory.slice(5).reduce((s, c) => s + c.cents, 0);
     return rest > 0 ? [...top, { key: '_other', label: 'Everything else', cents: rest, color: 'var(--c-other)' }] : top;
   }, [summary, colors]);
 
-  // Envelope cards: every budgeted category (plus any with spending but no budget)
   const spentBy = new Map(summary.byCategory.map((c) => [c.category, c.cents]));
-  const envelopes = [...new Set([...Object.keys(budgets), ...summary.byCategory.map((c) => c.category)])]
-    .map((cat) => ({ cat, budget: budgets[cat] ?? 0, spent: spentBy.get(cat) ?? 0 }))
-    .filter((e) => e.budget > 0 || e.spent > 0)
-    .sort((a, b) => b.budget - a.budget || b.spent - a.spent);
-
-  const daysToPayday = period && isNow
-    ? daysBetween(todayKey, period.end) + 1
-    : onTrack?.nextPayday
-      ? daysBetween(todayKey, onTrack.nextPayday)
-      : null;
+  const daysToPayday = period && isNow ? daysBetween(todayKey, period.end) + 1 : null;
+  const left = insight.leftCents;
 
   async function pick(category: string, applyToAll: boolean) {
     const tx = picking;
@@ -126,7 +116,7 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
     }
   }
 
-  const categoryTxs = openCategory ? monthTxs.filter((t) => classify(t).kind === 'spending' && classify(t).category === openCategory) : [];
+  const categoryTxs = openCategory ? rangeTxs.filter((t) => classify(t).kind === 'spending' && classify(t).category === openCategory) : [];
 
   return (
     <main className="page">
@@ -140,21 +130,9 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
       )}
       {period ? (
         <div className="month-switcher">
-          <button
-            onClick={() => setPeriodIdx(Math.max(0, (periodIdx ?? periods.length - 1) - 1))}
-            disabled={(periodIdx ?? periods.length - 1) === 0}
-            aria-label="Previous pay period"
-          >
-            ‹
-          </button>
+          <button onClick={() => setPeriodIdx(Math.max(0, idx - 1))} disabled={idx === 0} aria-label="Previous pay period">‹</button>
           <span>{periodLabel(period)}</span>
-          <button
-            onClick={() => setPeriodIdx(Math.min(periods.length - 1, (periodIdx ?? periods.length - 1) + 1))}
-            disabled={(periodIdx ?? periods.length - 1) === periods.length - 1}
-            aria-label="Next pay period"
-          >
-            ›
-          </button>
+          <button onClick={() => setPeriodIdx(Math.min(periods.length - 1, idx + 1))} disabled={idx === periods.length - 1} aria-label="Next pay period">›</button>
         </div>
       ) : (
         <MonthSwitcher month={month} onChange={setMonth} />
@@ -170,29 +148,18 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
         </div>
       ) : (
         <>
-          {/* Hero: the one number that matters */}
+          {/* Hero: what's left — worked out for you */}
           <section className="card hero">
-            {onTrack ? (
+            {isNow ? (
               <>
-                <div className="label">Safe to spend</div>
-                <div className="hero-amount">
-                  <SplitMoney cents={onTrack.wantsCanSpendCents} />
+                <div className="label">{left >= 0 ? `Left from this ${word}` : `Past this ${word} by`}</div>
+                <div className="hero-amount" style={left < 0 ? { color: 'var(--up)' } : undefined}>
+                  <SplitMoney cents={Math.abs(left)} />
                 </div>
                 <div className="status">
-                  <span className={`dot ${onTrack.overspent.length ? 'bad' : 'good'}`} />
-                  {onTrack.overspent.length ? `Over in ${onTrack.overspent.length} ${onTrack.overspent.length === 1 ? 'category' : 'categories'}` : 'On track'}
-                  {onTrack.wantsCanSpendCents > 0 && ` · ${formatMoney(onTrack.perDayCents)}/day`}
-                  {daysToPayday !== null && ` · payday in ${daysToPayday} day${daysToPayday === 1 ? '' : 's'}`}
+                  {left > 0 && insight.daysLeft > 0 && `≈ ${noCents(insight.perDayCents)}/day`}
+                  {daysToPayday !== null && `${left > 0 ? ' · ' : ''}payday in ${daysToPayday} day${daysToPayday === 1 ? '' : 's'}`}
                 </div>
-                {onTrack.overspent.length > 0 && (
-                  <p className="muted" style={{ margin: '10px 0 0' }}>
-                    {onTrack.shortfallCents === 0
-                      ? 'Your other wants were lowered to cover it — needs and goals are safe.'
-                      : onTrack.beyondGoalsCents > 0
-                        ? `${formatMoney(onTrack.shortfallCents)} more than your wants can cover. Savings and debt goals are paused ${span}.`
-                        : `Savings ${span} drops to ${formatMoney(onTrack.savingsAfterCents)} to cover it.`}
-                  </p>
-                )}
               </>
             ) : (
               <>
@@ -201,101 +168,85 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
                   <SplitMoney cents={summary.spentCents} />
                 </div>
                 <div className="status">
-                  Income {formatMoney(summary.incomeCents)}
-                  {budget === 0 && (
-                    <>
-                      {' '}
-                      · <a href="#/budget">Set up a budget</a>
-                    </>
-                  )}
+                  {summary.incomeCents - summary.spentCents >= 0
+                    ? `Ended ${noCents(summary.incomeCents - summary.spentCents)} ahead`
+                    : `Went ${noCents(summary.spentCents - summary.incomeCents)} past what came in`}
                 </div>
               </>
             )}
-            {budget > 0 && (
-              <>
-                <div className="track" style={{ marginTop: 14, height: 8 }}>
-                  <div
-                    className={`fill ${summary.spentCents > budget ? 'over' : ''}`}
-                    style={{ width: `${Math.min(100, (summary.spentCents / budget) * 100)}%` }}
-                  />
-                </div>
-                <div className="hero-foot num">
-                  <span>Spent {formatMoney(summary.spentCents)}</span>
-                  <span>Budget {formatMoney(budget)}</span>
-                </div>
-              </>
-            )}
+            <div className="hero-split num">
+              <div><span className="label">In</span><strong>{noCents(isNow ? insight.inCents : summary.incomeCents)}</strong></div>
+              <div><span className="label">Spent</span><strong>{noCents(isNow ? insight.spentCents : summary.spentCents)}</strong></div>
+              {isNow && insight.billsDueCents > 0 && (
+                <div><span className="label">Bills to come</span><strong>{noCents(insight.billsDueCents)}</strong></div>
+              )}
+            </div>
           </section>
 
+          {isNow && nudges.length > 0 && (
+            <section className="card">
+              <h2>Heads up</h2>
+              <ul className="nudges">
+                {nudges.map((n, i) => (
+                  <li key={i} className={`nudge ${n.tone}`} onClick={() => n.category && setOpenCategory(n.category)}>
+                    <span className="nudge-dot" aria-hidden="true">{n.tone === 'alert' ? '!' : n.tone === 'good' ? '✓' : 'i'}</span>
+                    <span>{n.text}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           <section className="card">
-            <DailyBars start={range.start} end={range.end} transactions={monthTxs} today={isNow ? todayKey : null} />
+            <DailyBars start={range.start} end={range.end} transactions={rangeTxs} today={isNow ? todayKey : null} />
           </section>
 
           {slices.length > 0 && (
             <section className="card">
               <div className="title-row">
                 <h2>Where it went</h2>
-                <a href="#/categories" className="small-link" style={{ marginBottom: 10 }}>
-                  Fix categories ›
-                </a>
+                <a href="#/categories" className="small-link" style={{ marginBottom: 10 }}>Categories ›</a>
               </div>
               <Donut slices={slices} centerLabel="Spent" centerCents={summary.spentCents} />
             </section>
           )}
 
-          {envelopes.length > 0 && (
+          {/* Each category compared with your usual — nothing to fill in */}
+          {insight.categories.length > 0 && isNow && (
             <>
               <div className="section-title">
-                <h2>{budget > 0 ? 'Budgets' : 'Categories'}</h2>
-                <span className="muted">{envelopes.length}</span>
+                <h2>Compared with your usual</h2>
+                <span className="muted">bills not included</span>
               </div>
               <div className="envelopes">
-                {envelopes.slice(0, allEnvelopes ? undefined : 6).map((e) => {
-                  const { color, tint } = colors(e.cat);
-                  const left = e.budget - e.spent;
-                  const pctLeft = e.budget > 0 ? Math.max(0, Math.min(100, (left / e.budget) * 100)) : 0;
-                  const badge = e.budget === 0 ? null : left < 0 ? 'Over' : pctLeft <= 20 ? 'Low' : `${Math.round(100 - pctLeft)}%`;
+                {insight.categories.slice(0, allCards ? undefined : 6).map((c) => {
+                  const { color, tint } = colors(c.category);
+                  const pct = c.usualFullCents > 0 ? Math.min(100, (c.spentCents / c.usualFullCents) * 100) : c.spentCents > 0 ? 100 : 0;
+                  const diff = c.spentCents - c.usualByNowCents;
+                  const badge = c.usualByNowCents === 0 ? (c.spentCents > 0 ? 'New' : null) : diff > Math.max(2500, c.usualByNowCents * 0.3) ? 'Above usual' : diff < -c.usualByNowCents * 0.3 ? 'Under' : 'Usual';
                   return (
                     <button
-                      key={e.cat}
+                      key={c.category}
                       className="env"
-                      onClick={() => setOpenCategory(e.cat)}
-                      style={{
-                        background:
-                          e.budget > 0
-                            ? `linear-gradient(to top, color-mix(in srgb, ${color} 26%, ${tint}) ${pctLeft}%, ${tint} ${pctLeft}%)`
-                            : tint,
-                      }}
+                      onClick={() => setOpenCategory(c.category)}
+                      style={{ background: `linear-gradient(to top, color-mix(in srgb, ${color} 26%, ${tint}) ${pct}%, ${tint} ${pct}%)` }}
                     >
                       <div className="env-top">
                         <span className="env-icon" style={{ background: color }}>
-                          <CategoryIcon category={e.cat} />
+                          <CategoryIcon category={c.category} />
                         </span>
                         {badge && <span className="env-badge">{badge}</span>}
                       </div>
-                      <div className="env-name">{categoryLabel(e.cat)}</div>
-                      {e.budget > 0 ? (
-                        <>
-                          <div className="env-amount" style={left < 0 ? { color: 'var(--up)' } : undefined}>
-                            {formatMoney(Math.abs(left)).replace(/\.\d\d$/, '')}
-                          </div>
-                          <div className="env-sub">
-                            {left < 0 ? 'over' : 'left'} of {formatMoney(e.budget).replace(/\.\d\d$/, '')}
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <div className="env-amount">{formatMoney(e.spent).replace(/\.\d\d$/, '')}</div>
-                          <div className="env-sub">spent · no budget</div>
-                        </>
-                      )}
+                      <div className="env-name">{categoryLabel(c.category)}</div>
+                      <div className="env-amount">{noCents(c.spentCents)}</div>
+                      <div className="env-sub">usually {noCents(c.usualByNowCents)} by now</div>
                     </button>
                   );
                 })}
               </div>
-              {envelopes.length > 6 && (
-                <button className="link-btn" onClick={() => setAllEnvelopes(!allEnvelopes)}>
-                  {allEnvelopes ? 'Show fewer' : `Show all ${envelopes.length}`}
+              {insight.categories.length > 6 && (
+                <button className="link-btn" onClick={() => setAllCards(!allCards)}>
+                  {allCards ? 'Show fewer' : `Show all ${insight.categories.length}`}
                 </button>
               )}
             </>
@@ -305,11 +256,11 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
             <h2>Recent</h2>
             <span className="muted">Tap to change category</span>
           </div>
-          <TransactionList key={range.start} transactions={monthTxs} onPick={setPicking} colors={colors} limit={10} />
+          <TransactionList key={range.start} transactions={rangeTxs} onPick={setPicking} colors={colors} limit={10} />
         </>
       )}
 
-      {/* One category's purchases this month */}
+      {/* One category's purchases in this period */}
       {openCategory && !picking && (
         <div className="sheet-backdrop" onClick={() => setOpenCategory(null)}>
           <div className="sheet" role="dialog" aria-modal="true" aria-label={categoryLabel(openCategory)} onClick={(e) => e.stopPropagation()}>
@@ -319,17 +270,9 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
               </span>
               <div className="grow">
                 <h2>{categoryLabel(openCategory)}</h2>
-                <div className="muted num">
-                  {formatMoney(spentBy.get(openCategory) ?? 0)} spent
-                  {budgets[openCategory] ? ` of ${formatMoney(budgets[openCategory])}` : ''}
-                  {onTrack?.categories.find((c) => c.category === openCategory)?.canSpendCents
-                    ? ` · can spend ${formatMoney(onTrack.categories.find((c) => c.category === openCategory)!.canSpendCents)} more`
-                    : ''}
-                </div>
+                <div className="muted num">{formatMoney(spentBy.get(openCategory) ?? 0)} this {word}</div>
               </div>
-              <button className="link-btn" style={{ width: 'auto', padding: '4px 0' }} onClick={() => setOpenCategory(null)}>
-                Done
-              </button>
+              <button className="link-btn" style={{ width: 'auto', padding: '4px 0' }} onClick={() => setOpenCategory(null)}>Done</button>
             </div>
             <TransactionList transactions={categoryTxs} onPick={setPicking} colors={colors} limit={50} />
           </div>

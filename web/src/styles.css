@@ -300,3 +300,20 @@ details.card[open] summary::after { transform: rotate(90deg); }
 .chip-want { background: var(--t5); color: var(--text); }
 select.input { appearance: auto; }
 .month-switcher button:disabled { opacity: 0.35; }
+
+/* Home: in / spent / bills row */
+.hero-split { display: flex; gap: 8px; margin-top: 14px; }
+.hero-split > div { flex: 1; background: var(--accent-soft); border-radius: 14px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+.hero-split .label { font-size: 11px; }
+.hero-split strong { font-size: 16px; }
+/* Nudges */
+.nudges { list-style: none; margin: 0; padding: 0; }
+.nudge { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; font-size: 15px; border-bottom: 1px solid var(--line); }
+.nudge:last-child { border-bottom: 0; }
+.nudge-dot { flex: none; width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: #fff; margin-top: 1px; }
+.nudge.alert .nudge-dot { background: var(--c5); }
+.nudge.good .nudge-dot { background: var(--c1); }
+.nudge.info .nudge-dot { background: var(--c2); }
+/* Never let a long merchant name make the page wider than the phone */
+html, body { overflow-x: hidden; }
+.merchant, .row .grow, .nudge span, .env-name { overflow-wrap: anywhere; }

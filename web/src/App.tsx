@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { configureCategories } from '../../shared/categories';
 import { api, NotLoggedIn, type AppData } from './api';
 import { TabBar, type Tab } from './components/TabBar';
-import { BudgetPage } from './pages/BudgetPage';
+import { InsightsPage } from './pages/InsightsPage';
 import { CategoriesPage } from './pages/CategoriesPage';
 import { LoginPage } from './pages/LoginPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -86,7 +86,7 @@ export function App() {
       ) : tab === 'trends' ? (
         <TrendsPage data={data} />
       ) : tab === 'budget' ? (
-        <BudgetPage data={data} reload={reload} />
+        <InsightsPage data={data} reload={reload} />
       ) : tab === 'categories' ? (
         <CategoriesPage data={data} reload={reload} />
       ) : (

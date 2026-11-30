@@ -104,7 +104,7 @@ export function CategoriesPage({ data, reload }: { data: AppData; reload: () => 
 
   return (
     <main className="page">
-      <a href="#/budget" className="back-link">‹ Budget</a>
+      <a href="#/budget" className="back-link">‹ Insights</a>
       <h1>Categories</h1>
       {error && <div className="banner error">{error}</div>}
 

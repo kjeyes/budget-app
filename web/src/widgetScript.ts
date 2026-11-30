@@ -4,7 +4,7 @@
  */
 export function widgetScript(server: string, token: string): string {
   return `// Budget widget for Scriptable — made by your budget website.
-// It shows this month's spending vs. your budget. Refreshes about every 30 minutes.
+// It shows what's left from this paycheck and the app's top heads-up. Refreshes about every 30 minutes.
 // The key below can only read this summary. To revoke it, make a new widget key on the website.
 const SERVER = ${JSON.stringify(server)};
 const TOKEN = ${JSON.stringify(token)};
@@ -102,39 +102,43 @@ async function build() {
   left.layoutVertically();
   label(left, (data.title || data.monthLabel.split(" ")[0]).toUpperCase(), 11, MUTED, "semibold");
   left.addSpacer(2);
-  label(left, money(data.spentCents), 26, TEXT, "bold");
-  label(left, "spent", 12, MUTED);
+
+  // What's left from this paycheck (worked out by the app — no budget needed)
+  const leftCents = typeof data.leftCents === "number" ? data.leftCents : 0;
+  const behind = leftCents < 0;
+  label(left, money(Math.abs(leftCents)), 26, behind ? RED : TEXT, "bold");
+  label(left, behind ? "past what came in" : "left", 12, MUTED);
   left.addSpacer(6);
-
-  if (data.budgetCents) {
-    const over = data.leftCents < 0;
-    left.addImage(bar(data.spentCents / data.budgetCents, over ? RED : BLUE, family === "small" ? 120 : 140, 8));
+  if (data.inCents > 0) {
+    left.addImage(bar(data.spentCents / data.inCents, behind ? RED : BLUE, family === "small" ? 120 : 140, 8));
     left.addSpacer(5);
-    label(left, "of " + money(data.budgetCents) + " budget", 11, MUTED);
-    if (data.safeToSpendCents !== null && data.safeToSpendCents !== undefined) {
-      // "Stay on track": what's still safe to spend on wants, after covering any overspending
-      const tight = data.overspentCount > 0;
-      label(left, "Safe to spend " + money(data.safeToSpendCents), 13, data.safeToSpendCents > 0 ? (tight ? ORANGE : GREEN) : RED, "semibold");
-      label(left, money(data.perDayCents) + "/day" + (data.daysToPayday ? " · payday in " + data.daysToPayday + "d" : "") + (tight ? " · over in " + data.overspentCount : ""), 11, MUTED);
-    } else {
-      label(left, over ? money(-data.leftCents) + " over" : money(data.leftCents) + " left", 14, over ? RED : GREEN, "semibold");
-    }
-  } else {
-    label(left, "No budget set yet", 12, MUTED);
   }
+  const bits = [];
+  if (!behind && data.perDayCents) bits.push("≈ " + money(data.perDayCents) + "/day");
+  if (data.daysToPayday) bits.push("payday in " + data.daysToPayday + "d");
+  if (bits.length) label(left, bits.join(" · "), 11, MUTED);
 
-  if (family !== "small" && data.topCategories && data.topCategories.length) {
-    row.addSpacer();
+  // Medium widget: the app's top heads-up (or your top categories)
+  if (family !== "small") {
+    row.addSpacer(12);
     const right = row.addStack();
     right.layoutVertically();
-    label(right, "TOP", 11, MUTED, "semibold");
-    right.addSpacer(4);
-    for (const c of data.topCategories) {
-      const name = c.name || c.category.split("_").map((s) => s[0].toUpperCase() + s.slice(1)).join(" ");
-      label(right, name, 12, TEXT);
-      const over = c.budgetCents !== null && c.spentCents > c.budgetCents;
-      label(right, money(c.spentCents) + (c.budgetCents ? " / " + money(c.budgetCents) : ""), 11, over ? RED : MUTED);
-      right.addSpacer(3);
+    if (data.nudge) {
+      label(right, data.nudge.tone === "good" ? "NICE" : "HEADS UP", 11, data.nudge.tone === "alert" ? RED : data.nudge.tone === "good" ? GREEN : MUTED, "semibold");
+      right.addSpacer(4);
+      const t = right.addText(data.nudge.text);
+      t.font = Font.systemFont(12);
+      t.textColor = TEXT;
+      t.lineLimit = 5;
+      t.minimumScaleFactor = 0.8;
+    } else if (data.topCategories && data.topCategories.length) {
+      label(right, "TOP", 11, MUTED, "semibold");
+      right.addSpacer(4);
+      for (const c of data.topCategories) {
+        label(right, c.name || c.category, 12, TEXT);
+        label(right, money(c.spentCents), 11, MUTED);
+        right.addSpacer(3);
+      }
     }
   }
 

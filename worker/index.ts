@@ -7,8 +7,8 @@
 import { parseTransactionsCsv } from '../shared/csv';
 import { merchantKey } from '../shared/categorize';
 import { configureCategories, SPECIAL_CATEGORIES, type CategoryDef } from '../shared/categories';
-import { computeOnTrack } from '../shared/ontrack';
-import { daysBetween, payPeriods, periodBudget, periodLabel, scaleToPeriod } from '../shared/payperiod';
+import { computeInsight } from '../shared/insights';
+import { daysBetween, payPeriods, periodLabel } from '../shared/payperiod';
 import { categoryLabel, classify } from '../shared/rules';
 import { dateInZone, monthLabel, summarizeMonth } from '../shared/summary';
 import { SimpleFinError } from '../shared/simplefin';
@@ -315,43 +315,24 @@ async function widgetSummary(request: Request, env: Env): Promise<Response> {
   const today = dateInZone(new Date(), tz);
   const month = today.slice(0, 7);
   const all = await allTransactions(db);
-  const monthly = await getBudgets(db);
   const [y, m, d] = today.split('-').map(Number);
   const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
 
-  // Same view as the website: the current pay period if paychecks are known, else the month
+  // Same as the website's Home: the current pay period if paychecks are known, else the month
   const periods = payPeriods(all, today);
   const period = periods.length ? periods[periods.length - 1] : null;
-  const txs = period ? all.filter((t) => t.date >= period.start && t.date <= today) : await monthTransactions(db, month);
-  const summary = summarizeMonth(txs);
-  const budgets = period ? periodBudget(monthly, period) : monthly;
-  const budgetCents = Object.values(budgets).reduce((s, c) => s + c, 0);
-
-  // Biggest categories, with their budgets
-  const top = summary.byCategory.slice(0, 3).map((c) => ({
-    category: c.category,
-    name: categoryLabel(c.category),
-    spentCents: c.cents,
-    budgetCents: budgets[c.category] ?? null,
-  }));
-
-  const plan = JSON.parse((await getSetting(db, 'budget_plan')) ?? 'null') as {
-    savingsCents?: number;
-    debtPaymentCents?: number;
-  } | null;
-  const scale = (c: number) => (period ? scaleToPeriod(c, period) : c);
-  const onTrack =
-    budgetCents > 0
-      ? computeOnTrack({
-          budgets,
-          monthTransactions: txs,
-          allTransactions: all,
-          savingsGoalCents: scale(plan?.savingsCents ?? 0),
-          debtGoalCents: scale(plan?.debtPaymentCents ?? 0),
-          today,
-          endDate: period?.end,
-        })
-      : null;
+  const start = period ? period.start : `${month}-01`;
+  const end = period ? period.end : `${month}-${String(daysInMonth).padStart(2, '0')}`;
+  const insight = computeInsight({
+    transactions: all,
+    start,
+    end,
+    today,
+    billOverrides: JSON.parse((await getSetting(db, 'bill_overrides')) ?? '{}'),
+    payPeriod: !!period,
+  });
+  const summary = summarizeMonth(all.filter((t) => t.date >= start && t.date <= today));
+  const nudge = insight.nudges.find((n) => n.tone === 'alert') ?? insight.nudges[0] ?? null;
 
   return json({
     month,
@@ -359,17 +340,19 @@ async function widgetSummary(request: Request, env: Env): Promise<Response> {
     title: period ? 'This paycheck' : monthLabel(month).split(' ')[0],
     periodLabel: period ? periodLabel(period) : null,
     daysToPayday: period ? daysBetween(today, period.end) + 1 : null,
-    safeToSpendCents: onTrack?.wantsCanSpendCents ?? null,
-    perDayCents: onTrack?.perDayCents ?? null,
-    overspentCount: onTrack?.overspent.length ?? 0,
-    spentCents: summary.spentCents,
-    incomeCents: summary.incomeCents,
-    budgetCents: budgetCents > 0 ? budgetCents : null,
-    leftCents: budgetCents > 0 ? budgetCents - summary.spentCents : null,
+    leftCents: insight.leftCents,
+    inCents: insight.inCents,
+    spentCents: insight.spentCents,
+    billsDueCents: insight.billsDueCents,
+    perDayCents: insight.perDayCents,
+    nudge: nudge ? { tone: nudge.tone, text: nudge.text } : null,
+    topCategories: summary.byCategory.slice(0, 3).map((c) => ({ category: c.category, name: categoryLabel(c.category), spentCents: c.cents })),
+    // Older widget scripts read these
+    incomeCents: insight.inCents,
+    budgetCents: null,
+    safeToSpendCents: null,
     dayOfMonth: d,
     daysInMonth,
-    topCategories: top,
-    counted: txs.filter((t) => classify(t).kind === 'spending').length,
     lastSyncAt: await getSetting(db, KEYS.lastSyncAt),
     generatedAt: new Date().toISOString(),
   });
