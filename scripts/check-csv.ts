@@ -1,10 +1,10 @@
 // Usage: npx tsx scripts/check-csv.ts path/to/file.csv
 // Prints the same monthly numbers the app will show, so you can compare.
 import { readFileSync } from 'node:fs';
-import { parseTransactionsCsv } from '../src/lib/csv';
-import { categoryLabel } from '../src/lib/rules';
-import { formatMoney, monthLabel, summarizeMonth } from '../src/lib/summary';
-import { averageSpending, compareCategories, monthlyTotals } from '../src/lib/trends';
+import { parseTransactionsCsv } from '../shared/csv';
+import { categoryLabel } from '../shared/rules';
+import { formatMoney, monthLabel, summarizeMonth } from '../shared/summary';
+import { averageSpending, compareCategories, monthlyTotals } from '../shared/trends';
 
 const file = process.argv[2];
 if (!file) throw new Error('Pass a CSV file path');

@@ -1,57 +1,59 @@
 # Budget
 
-A personal budgeting app for iPhone (Expo + React Native + TypeScript).
+A private budgeting website (works on iPhone via **Add to Home Screen**) plus a
+**Scriptable** Home Screen widget. Runs free on Cloudflare.
 
-## Run it (Chromebook Linux terminal)
-
-```bash
-npm install
-npx expo start --tunnel
-```
-
-Scan the QR code with the iPhone Camera app to open it in Expo Go.
-
-## Check a CSV without the phone
-
-```bash
-npx tsx scripts/check-csv.ts ~/path/to/transactions.csv
-```
-
-## What counts as spending
-
-Rules live in `src/lib/rules.ts`:
-- **Only checking and credit-card accounts count.** Savings, vaults (Emergency Fund, Travel,
-  Dental…) and investments are left out (`COUNTED_ACCOUNTS`).
-- **Not counted:** category `transfers`,
-  round-ups, credit-card payments, and cash-advance loans received.
-- **Earnin repayments:** only the fee counts (as Financial), because what you bought
-  with the advance was already counted. Set `COUNT_FULL_LOAN_REPAYMENT = true` to change.
-- **Apple Cash / Zelle / Cash App:** money sent counts as spending ("Sent to People");
-  money received counts as money in.
-- Category `income` counts as income. Everything else is spending; refunds reduce it.
-
-## Bank sync (SimpleFIN)
-
-- Paste a SimpleFIN setup token on the Bank tab. The app claims it once and stores the
-  resulting access URL **only in the iPhone Keychain** (`expo-secure-store`) — never in the
-  database, the code, or git.
-- To avoid counting purchases twice, bank sync only adds transactions from the day after
-  your newest CSV transaction; CSV import only adds transactions before that date.
-- SimpleFIN sends no categories. The app guesses from your history, and you can tap any
-  transaction to change its category (optionally for every transaction from that merchant).
-
-Test the SimpleFIN parsing without a phone:
-
-```bash
-npx tsx scripts/test-simplefin.ts ~/path/to/transactions.csv
-```
-
-CSV files are git-ignored so bank data never ends up on GitHub.
+- **Website** — This Month, Trends, Budget (helps you set one up), Bank & Settings
+- **Server** — a Cloudflare Worker that stores your data (D1 database), syncs with
+  SimpleFIN 4× a day, and serves the website
+- **Widget** — a Scriptable script that shows spent vs. budget; it only reads a summary
 
 ## Where things are
 
-- `src/app/index.tsx` — "This Month" tab (import, total, categories, transactions)
-- `src/app/trends.tsx` — "Trends" tab (average, money in vs. out, vs. last month)
-- `src/app/bank.tsx` — "Bank" tab (connect SimpleFIN, sync, account balances)
-- `src/lib/` — CSV reading, database, rules and math (no screen code)
-- `scripts/check-csv.ts` — prints the same numbers the app shows, for checking
+- `shared/` — the logic used everywhere: CSV reading, what counts as spending
+  (`rules.ts`), category guessing, trends, budget suggestions, SimpleFIN parsing
+- `worker/` — the server (`index.ts` = API + schedule, `sync.ts` = SimpleFIN,
+  `security.ts` = passwords/encryption, `store.ts` = database)
+- `web/` — the website (React)
+- `migrations/` — database tables
+- `scripts/` — tests and checks you can run on a computer
+
+## Security
+
+- Login: one password (stored only as a salted hash). Sessions are HttpOnly,
+  Secure, SameSite=Strict cookies. 10 wrong attempts per hour locks login.
+- First visit needs a one-time **setup code** (a Cloudflare secret) to create the password.
+- The SimpleFIN access URL is stored **encrypted** (AES-GCM) with a key that exists
+  only as a Cloudflare secret (`ENCRYPTION_KEY`) — never in code or git.
+- The widget uses its own key that can only read the monthly summary.
+
+## What counts as spending
+
+Rules live in `shared/rules.ts`:
+- **Only checking and credit-card accounts count.** Savings, vaults (Emergency Fund,
+  Travel, Dental…) and investments are left out (`COUNTED_ACCOUNTS`).
+- **Not counted:** category `transfers`, round-ups, credit-card payments, and
+  cash-advance loans received.
+- **Earnin repayments:** only the fee counts (as Financial). Set
+  `COUNT_FULL_LOAN_REPAYMENT = true` to change.
+- **Apple Cash / Zelle / Cash App:** money sent counts as spending ("Sent to People");
+  money received counts as money in.
+- A category you pick yourself (tap a transaction) always wins.
+
+To avoid counting purchases twice, bank sync adds transactions from the day after
+your newest CSV transaction; CSV import only adds transactions before that date.
+
+## Commands
+
+```bash
+npm install          # once
+npm test             # logic tests
+npm run typecheck    # type checks
+npm run dev          # run locally at http://localhost:8787 (needs a .dev.vars file)
+npm run deploy       # build + update the database + publish to Cloudflare
+```
+
+`.dev.vars` (local only, git-ignored) needs `ENCRYPTION_KEY` (32 random bytes,
+base64) and `SETUP_CODE`.
+
+CSV files are git-ignored so bank data never ends up on GitHub.

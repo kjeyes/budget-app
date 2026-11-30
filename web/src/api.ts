@@ -1,0 +1,62 @@
+import type { BankAccount, Transaction } from '../../shared/types';
+
+/** Thrown when the server says you're not logged in. */
+export class NotLoggedIn extends Error {}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'X-Budget': '1' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  let data: unknown = null;
+  try {
+    data = await res.json();
+  } catch {
+    // no JSON body
+  }
+  if (res.status === 401 && path !== '/api/login' && path !== '/api/setup') throw new NotLoggedIn();
+  if (!res.ok) {
+    const msg = (data as { error?: string } | null)?.error ?? `Something went wrong (${res.status}).`;
+    throw new Error(msg);
+  }
+  return data as T;
+}
+
+export type AppData = { transactions: Transaction[]; budgets: Record<string, number>; timeZone: string };
+export type BankInfo = {
+  connected: boolean;
+  lastSyncAt: string | null;
+  syncStart: string | null;
+  warnings: string[];
+  accounts: BankAccount[];
+  widgetSetUp: boolean;
+};
+export type ImportResult = {
+  added: number;
+  alreadyImported: number;
+  coveredBySync: number;
+  syncStart: string | null;
+  badRows: number[];
+};
+
+const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+export const api = {
+  session: () => call<{ loggedIn: boolean; needsSetup: boolean }>('GET', '/api/session'),
+  setup: (code: string, password: string) => call('POST', '/api/setup', { code, password, timeZone: timeZone() }),
+  login: (password: string) => call('POST', '/api/login', { password, timeZone: timeZone() }),
+  logout: () => call('POST', '/api/logout', {}),
+  data: () => call<AppData>('GET', '/api/data'),
+  importCsv: (csv: string) => call<ImportResult>('POST', '/api/import', { csv }),
+  setCategory: (tx: Transaction, category: string, applyToAll: boolean) =>
+    call('POST', '/api/category', { id: tx.id, merchant: tx.merchant, category, applyToAll }),
+  saveBudgets: (budgets: Record<string, number>) => call('PUT', '/api/budgets', { budgets }),
+  bank: () => call<BankInfo>('GET', '/api/bank'),
+  connectBank: (setupToken: string) => call<{ added: number; warnings: string[] }>('POST', '/api/bank/connect', { setupToken }),
+  syncBank: () => call<{ added: number; warnings: string[] }>('POST', '/api/bank/sync', {}),
+  disconnectBank: () => call('POST', '/api/bank/disconnect', {}),
+  newWidgetToken: () => call<{ token: string }>('POST', '/api/widget-token', {}),
+  deleteAllTransactions: () => call('DELETE', '/api/transactions'),
+};

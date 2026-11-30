@@ -1,0 +1,29 @@
+// Cloudflare settings for the budget server. Docs: https://developers.cloudflare.com/workers/wrangler/configuration/
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "budget",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-01",
+  // The website (built into ./dist) is served as static files; /api/* runs the server code.
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "budget",
+      // Filled in when the database is created in your Cloudflare account.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Sync with SimpleFIN 4 times a day (times are UTC).
+  "triggers": { "crons": ["17 */6 * * *"] },
+  "observability": { "enabled": true }
+  // Secrets (set with `wrangler secret put`, never stored in this file or git):
+  //   ENCRYPTION_KEY - encrypts the SimpleFIN access URL in the database
+  //   SETUP_CODE     - one-time code to create your password on first visit
+}

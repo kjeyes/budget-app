@@ -2,9 +2,9 @@
 // Usage: npx tsx scripts/test-simplefin.ts [your-transactions.csv]
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { learnCategories } from '../src/lib/categorize';
-import { parseTransactionsCsv } from '../src/lib/csv';
-import { convertResponse, decodeSetupToken, parseAccessUrl, type SfResponse } from '../src/lib/simplefinData';
+import { learnCategories } from '../shared/categorize';
+import { parseTransactionsCsv } from '../shared/csv';
+import { convertResponse, decodeSetupToken, parseAccessUrl, type SfResponse } from '../shared/simplefin';
 
 // Setup token = base64 of the claim URL
 const claim = 'https://beta-bridge.simplefin.org/simplefin/claim/DEMO123';
@@ -45,7 +45,7 @@ const csvFile = process.argv[2];
 const history = csvFile ? parseTransactionsCsv(readFileSync(csvFile, 'utf8')).transactions : [];
 const learned = learnCategories(history);
 const rules = new Map([['some new store', 'shopping']]);
-const out = convertResponse(resp, '2026-11-30', rules, learned);
+const out = convertResponse(resp, '2026-11-30', rules, learned, 'America/Chicago');
 
 assert.equal(out.accounts[0].balanceCents, 123456);
 assert.deepEqual(out.warnings, ['Connection to Capital One may need attention']);
