@@ -15,6 +15,7 @@ import { categoryLabel, isCountedAccount } from '../../../shared/rules';
 import { currentMonthKey, formatMoney, monthLabel } from '../../../shared/summary';
 import { monthlyTotals } from '../../../shared/trends';
 import { api, type AppData, type BankAccount } from '../api';
+import { BillsEditor } from '../components/BillsEditor';
 
 const PLANS: { id: PlanId; name: string; tagline: string }[] = [
   {
@@ -256,23 +257,14 @@ export function BudgetPage({ data, reload }: { data: AppData; reload: () => Prom
         </ul>
       </section>
 
-      <details className="card">
+      <details className="card" open>
         <summary>
-          <strong>Your bills</strong> <span className="muted">· {basis.bills.length} found · {formatMoney(billsTotal)}/month</span>
+          <strong>Your bills</strong> <span className="muted">· {basis.bills.length} · {formatMoney(billsTotal)}/month</span>
         </summary>
         <p className="muted">
-          Charges that repeat every month for about the same amount. Every plan covers these in full. Something wrong or missing?{' '}
-          <a href="#/categories">Fix categories &amp; bills ›</a>
+          Charges that repeat every month. Every plan covers these in full. Tap “Not a bill” to remove one, or add one the app missed.
         </p>
-        {basis.bills.map((b, i) => (
-          <a key={i} className="row row-link" href="#/categories">
-            <div className="grow">
-              <div>{b.merchant}</div>
-              <div className="muted">{categoryLabel(b.category)}</div>
-            </div>
-            <span className="num">{formatMoney(b.monthlyCents)}</span>
-          </a>
-        ))}
+        <BillsEditor bills={basis.bills} overrides={data.billOverrides} transactions={data.transactions} reload={reload} />
         {basis.typical.oneOffs.length > 0 && (
           <>
             <p className="muted">

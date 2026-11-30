@@ -225,3 +225,5 @@ details.card[open] summary::after { transform: rotate(90deg); }
 .back-link { display: inline-block; color: var(--accent); text-decoration: none; font-weight: 600; padding: 6px 0; }
 .row-link { color: inherit; text-decoration: none; }
 .segmented { margin-top: 10px; }
+.mini-btn { flex: none; border: 1px solid var(--line); background: var(--card); color: var(--accent); font-weight: 600; font-size: 13px; border-radius: 8px; padding: 6px 10px; min-height: 34px; cursor: pointer; }
+.mini-btn:disabled { opacity: 0.5; }
