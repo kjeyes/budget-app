@@ -113,6 +113,9 @@ function formatCents(cents: number): string {
 }
 
 const LABELS: Record<string, string> = {
+  dining_drinks: 'Dining & Drinks',
+  health_wellness: 'Health & Wellness',
+  gifts_donations: 'Gifts & Donations',
   sent_to_people: 'Sent to People',
   from_people: 'From People',
   transfers: 'Transfer (not counted)',
@@ -125,12 +128,23 @@ export const STANDARD_CATEGORIES = [
   'sent_to_people', 'other', 'income', 'transfers',
 ];
 
-/** 'dining_drinks' -> 'Dining & Drinks' */
+/** 'dining_drinks' -> 'Dining & Drinks', 'pet_care' -> 'Pet Care' */
 export function categoryLabel(category: string): string {
   if (LABELS[category]) return LABELS[category];
   return category
     .split('_')
     .filter(Boolean)
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(' & ');
+    .join(' ');
+}
+
+/** A name you type for a new category -> its stored key. 'Pet care!' -> 'pet_care' */
+export function categoryKey(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/&/g, ' ')
+    .replace(/[^a-z\s]/g, '')
+    .trim()
+    .replace(/\s+/g, '_')
+    .slice(0, 40);
 }

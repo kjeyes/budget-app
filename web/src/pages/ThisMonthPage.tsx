@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
 import { budgetTotal } from '../../../shared/budget';
-import { categoryLabel, STANDARD_CATEGORIES } from '../../../shared/rules';
+import { categoryLabel, classify } from '../../../shared/rules';
 import { currentMonthKey, formatMoney, monthLabel, summarizeMonth } from '../../../shared/summary';
 import type { Transaction } from '../../../shared/types';
 import { api, type AppData } from '../api';
 import { computeOnTrack } from '../../../shared/ontrack';
-import { CategorySheet } from '../components/CategorySheet';
+import { allCategories, CategorySheet } from '../components/CategorySheet';
 import { OnTrackCard } from '../components/OnTrackCard';
 import { MonthSwitcher } from '../components/MonthSwitcher';
 import { TransactionList } from '../components/TransactionList';
@@ -20,13 +20,7 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
 
   const monthTxs = useMemo(() => data.transactions.filter((t) => t.date.startsWith(month)), [data.transactions, month]);
   const summary = useMemo(() => summarizeMonth(monthTxs), [monthTxs]);
-  const categories = useMemo(
-    () =>
-      [...new Set([...STANDARD_CATEGORIES, ...data.transactions.map((t) => t.category)])]
-        .filter((c) => c !== 'uncategorized')
-        .sort((a, b) => categoryLabel(a).localeCompare(categoryLabel(b))),
-    [data.transactions]
-  );
+  const categories = useMemo(() => allCategories(data.transactions), [data.transactions]);
 
   const budget = budgetTotal(data.budgets);
   const now = new Date();
@@ -134,7 +128,12 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
           </section>
 
           <section className="card">
-            <h2>By category</h2>
+            <div className="title-row">
+              <h2>By category</h2>
+              <a href="#/categories" className="small-link">
+                Fix categories ›
+              </a>
+            </div>
             {rows.length === 0 && <div className="muted">No spending in {monthLabel(month)}.</div>}
             {rows.map((c) => {
               const b = data.budgets[c.category];
@@ -169,7 +168,21 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
         </>
       )}
 
-      <CategorySheet tx={picking} categories={categories} onPick={pick} onClose={() => setPicking(null)} />
+      <CategorySheet
+        target={
+          picking
+            ? {
+                merchant: picking.merchant,
+                id: picking.id,
+                subtitle: `${formatMoney(picking.amountCents)} · ${picking.date}`,
+                current: classify(picking).kind === 'transfer' && picking.category === 'transfers' ? 'transfers' : classify(picking).category,
+              }
+            : null
+        }
+        categories={categories}
+        onPick={pick}
+        onClose={() => setPicking(null)}
+      />
     </main>
   );
 }

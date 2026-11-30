@@ -126,6 +126,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
         transactions: await allTransactions(db),
         budgets: await getBudgets(db),
         plan: JSON.parse((await getSetting(db, 'budget_plan')) ?? 'null'),
+        billOverrides: JSON.parse((await getSetting(db, 'bill_overrides')) ?? '{}'),
         timeZone: await timeZoneOf(db),
       });
 
@@ -164,6 +165,18 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       if (applyToAll && merchant) await saveCategoryRule(db, merchant, category);
       else if (id) await setTransactionCategory(db, id, category);
       else throw new HttpError(400, 'Nothing to change.');
+      return json({ ok: true });
+    }
+
+    case 'POST /api/bill': {
+      // Your correction for one merchant: is it a bill? (null = let the app decide)
+      const { merchant, isBill } = await readJson<{ merchant?: string; isBill?: boolean | null }>(request);
+      const key = merchantKey(merchant ?? '');
+      if (!key) throw new HttpError(400, 'Missing merchant.');
+      const overrides = JSON.parse((await getSetting(db, 'bill_overrides')) ?? '{}') as Record<string, boolean>;
+      if (isBill === true || isBill === false) overrides[key] = isBill;
+      else delete overrides[key];
+      await setSetting(db, 'bill_overrides', JSON.stringify(overrides));
       return json({ ok: true });
     }
 

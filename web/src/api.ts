@@ -35,6 +35,8 @@ export type AppData = {
   transactions: Transaction[];
   budgets: Record<string, number>;
   plan: SavedPlan | null;
+  /** Merchant key -> true (is a bill) / false (not a bill). */
+  billOverrides: Record<string, boolean>;
   timeZone: string;
 };
 export type BankInfo = {
@@ -62,8 +64,9 @@ export const api = {
   logout: () => call('POST', '/api/logout', {}),
   data: () => call<AppData>('GET', '/api/data'),
   importCsv: (csv: string) => call<ImportResult>('POST', '/api/import', { csv }),
-  setCategory: (tx: Transaction, category: string, applyToAll: boolean) =>
+  setCategory: (tx: Pick<Transaction, 'id' | 'merchant'>, category: string, applyToAll: boolean) =>
     call('POST', '/api/category', { id: tx.id, merchant: tx.merchant, category, applyToAll }),
+  setBill: (merchant: string, isBill: boolean | null) => call('POST', '/api/bill', { merchant, isBill }),
   saveBudgets: (budgets: Record<string, number>, plan: SavedPlan | null) => call('PUT', '/api/budgets', { budgets, plan }),
   bank: () => call<BankInfo>('GET', '/api/bank'),
   connectBank: (setupToken: string) => call<{ added: number; warnings: string[] }>('POST', '/api/bank/connect', { setupToken }),

@@ -69,4 +69,9 @@ assert.equal(recommendPlan(highNeeds, hp, 240000).id, 'fifty', 'needs 45% + over
 const lowNeeds: PlanInput = { ...highNeeds, averages: { housing: 70000, dining_drinks: 170000 } };
 const lp = { fifty: buildPlan('fifty', lowNeeds), ahead: buildPlan('ahead', lowNeeds), balanced: buildPlan('balanced', lowNeeds) };
 assert.equal(recommendPlan(lowNeeds, lp, 240000).id, 'ahead', 'needs 35% + overspending -> Get ahead');
+// Your bill corrections win over the automatic guess
+const billTx = (d: string, m: string, c: number, cat: string) => ({ id: d + m, date: d, merchant: m, amountCents: -c, category: cat, account: '', source: 'csv' });
+const sample = [billTx('2026-09-05', 'Gym', 3000, 'health_wellness'), billTx('2026-10-05', 'Gym', 3000, 'health_wellness'), billTx('2026-09-09', 'Rent Co', 90000, 'housing'), billTx('2026-10-11', 'Rent Co', 95000, 'housing')];
+assert.deepEqual(findBills(sample).map((b) => b.merchant), ['Gym'], 'rent varies too much to be auto-detected with 2 months');
+assert.deepEqual(findBills(sample, { gym: false, 'rent co': true }).map((b) => b.merchant), ['Rent Co'], 'overrides');
 console.log('\nPlan tests passed.');

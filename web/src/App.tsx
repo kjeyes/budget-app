@@ -2,23 +2,25 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, NotLoggedIn, type AppData } from './api';
 import { TabBar, type Tab } from './components/TabBar';
 import { BudgetPage } from './pages/BudgetPage';
+import { CategoriesPage } from './pages/CategoriesPage';
 import { LoginPage } from './pages/LoginPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { ThisMonthPage } from './pages/ThisMonthPage';
 import { TrendsPage } from './pages/TrendsPage';
 
-const TABS: Tab[] = ['month', 'trends', 'budget', 'settings'];
+type Page = Tab | 'categories';
+const PAGES: Page[] = ['month', 'trends', 'budget', 'settings', 'categories'];
 
-function tabFromHash(): Tab {
-  const t = window.location.hash.replace('#/', '') as Tab;
-  return TABS.includes(t) ? t : 'month';
+function tabFromHash(): Page {
+  const t = window.location.hash.replace('#/', '') as Page;
+  return PAGES.includes(t) ? t : 'month';
 }
 
 export function App() {
   const [auth, setAuth] = useState<'checking' | 'login' | 'setup' | 'in'>('checking');
   const [data, setData] = useState<AppData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>(tabFromHash());
+  const [tab, setTab] = useState<Page>(tabFromHash());
 
   useEffect(() => {
     const onHash = () => {
@@ -82,10 +84,12 @@ export function App() {
         <TrendsPage data={data} />
       ) : tab === 'budget' ? (
         <BudgetPage data={data} reload={reload} />
+      ) : tab === 'categories' ? (
+        <CategoriesPage data={data} reload={reload} />
       ) : (
         <SettingsPage data={data} reload={reload} onLoggedOut={() => setAuth('login')} />
       )}
-      <TabBar active={tab} />
+      <TabBar active={tab === 'categories' ? 'budget' : tab} />
     </>
   );
 }

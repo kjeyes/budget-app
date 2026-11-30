@@ -49,14 +49,14 @@ export function BudgetPage({ data, reload }: { data: AppData; reload: () => Prom
   const basis = useMemo(() => {
     const s = suggestBudget(monthlyTotals(data.transactions, thisMonth), thisMonth);
     if (!s) return null;
-    const bills = findBills(data.transactions);
+    const bills = findBills(data.transactions, data.billOverrides);
     const typical = typicalAverages(data.transactions, s.months, bills);
     const signals = findDebtSignals(data.transactions, s.months);
     const nowWants = Object.entries(typical.averages)
       .filter(([c]) => !NEEDS_CATEGORIES.has(c))
       .reduce((sum, [, v]) => sum + v, 0);
     return { s, bills, typical, signals, nowWants };
-  }, [data.transactions, thisMonth]);
+  }, [data.transactions, data.billOverrides, thisMonth]);
 
   const cards = accounts.filter((a) => isCountedAccount(a.name) && a.balanceCents < 0);
   const debtCents = cards.reduce((s, a) => s - a.balanceCents, 0);
@@ -260,15 +260,18 @@ export function BudgetPage({ data, reload }: { data: AppData; reload: () => Prom
         <summary>
           <strong>Your bills</strong> <span className="muted">· {basis.bills.length} found · {formatMoney(billsTotal)}/month</span>
         </summary>
-        <p className="muted">Charges that repeat every month for about the same amount. Every plan covers these in full.</p>
+        <p className="muted">
+          Charges that repeat every month for about the same amount. Every plan covers these in full. Something wrong or missing?{' '}
+          <a href="#/categories">Fix categories &amp; bills ›</a>
+        </p>
         {basis.bills.map((b, i) => (
-          <div key={i} className="row">
+          <a key={i} className="row row-link" href="#/categories">
             <div className="grow">
               <div>{b.merchant}</div>
               <div className="muted">{categoryLabel(b.category)}</div>
             </div>
             <span className="num">{formatMoney(b.monthlyCents)}</span>
-          </div>
+          </a>
         ))}
         {basis.typical.oneOffs.length > 0 && (
           <>

@@ -13,7 +13,8 @@ export function TransactionList({ transactions, onPick }: { transactions: Transa
 
   return (
     <>
-      <h2 style={{ marginTop: 18 }}>{more > 0 && !showAll ? 'Recent transactions' : `Transactions (${transactions.length})`}</h2>
+      <h2 style={{ marginTop: 18, marginBottom: 2 }}>{more > 0 && !showAll ? 'Recent transactions' : `Transactions (${transactions.length})`}</h2>
+      <p className="muted" style={{ margin: '0 0 10px' }}>Tap a purchase to change its category.</p>
       {transactions.length === 0 ? (
         <div className="card muted">No transactions this month.</div>
       ) : (
@@ -22,14 +23,17 @@ export function TransactionList({ transactions, onPick }: { transactions: Transa
             const c = classify(tx);
             const details = [
               `${monthLabel(tx.date.slice(0, 7)).slice(0, 3)} ${Number(tx.date.slice(8, 10))}`,
-              c.note ?? categoryLabel(c.category),
+              c.note ?? '',
               tx.account,
             ].filter(Boolean);
+            const label = c.kind === 'transfer' ? 'Transfer' : c.kind === 'income' ? 'Income' : categoryLabel(c.category);
             return (
               <button key={tx.id} className={`tx ${c.kind === 'transfer' ? 'transfer' : ''}`} onClick={() => onPick(tx)}>
                 <span className="left">
                   <div className="merchant">{tx.merchant}</div>
-                  <div className="details">{details.join(' · ')}</div>
+                  <div className="details">
+                    <span className={`chip ${c.category === 'uncategorized' ? 'chip-warn' : ''}`}>{label}</span> {details.join(' · ')}
+                  </div>
                 </span>
                 <span className={`num ${tx.amountCents > 0 ? 'pos' : ''}`}>
                   {tx.amountCents > 0 ? '+' : ''}
