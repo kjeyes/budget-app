@@ -2,8 +2,8 @@
  * Budget plans: find your bills, then build a budget three ways.
  *
  *  - 50/30/20  : 50% needs, 30% wants, 20% savings & debt
- *  - Get ahead : 30%+ to one goal (savings OR debt payoff); wants capped at 20% of income
- *  - Balanced  : based on your spending; sets aside 10% (split savings/debt), keeps as much fun money as possible
+ *  - Get ahead : for overspending or debt; 30%+ to one goal (debt payoff OR savings); wants capped at 20%
+ *  - Balanced  : for living within your means; keeps spending about the same, sets aside 10%
  *
  * Bills are always fully budgeted. Only the flexible part of each category is adjusted.
  */
@@ -250,43 +250,60 @@ function dollars(cents: number): string {
 export type Recommendation = { id: PlanId; focus: GoalFocus; reason: string };
 
 /**
- * Which plan to suggest, from how you actually spend:
- *  - Spending more than comes in → Balanced (closes the gap with the smallest cut)
- *  - Card debt and Get ahead would pay it off within ~3 months without cutting wants by more than a quarter → Get ahead (debt)
- *  - Otherwise → 50/30/20
+ * Which plan to suggest, from your situation:
+ *  - Spending more than comes in, or carrying card debt while using cash advances / pay-later
+ *      → Get ahead (pay off debt first if you have any, otherwise build savings)
+ *  - Living within what comes in but carrying some card debt → 50/30/20 (steady payoff)
+ *  - Living within what comes in, no debt → Balanced (keep track, set a little aside)
  */
 export function recommendPlan(
   input: PlanInput,
   plans: Record<PlanId, Plan>,
-  averageSpentCents: number
+  averageSpentCents: number,
+  advanceApps: string[] = []
 ): Recommendation {
   const income = input.incomeCents;
-  const nowWants = Object.entries(input.averages)
-    .filter(([c]) => !NEEDS_CATEGORIES.has(c))
-    .reduce((s, [, v]) => s + v, 0);
-  if (averageSpentCents > income) {
-    return {
-      id: 'balanced',
-      focus: 'debt',
-      reason: `You’ve been spending more than comes in (about ${dollars(averageSpentCents)} vs ${dollars(income)} a month). Balanced closes that gap with the smallest cut to your spending money. Once you’ve stayed on it for a month or two, try 50/30/20.`,
-    };
-  }
-  const ahead = buildPlan('ahead', input, 'debt');
-  if (input.debtCents > 0 && ahead.payoffMonths !== null && ahead.payoffMonths <= 3 && ahead.wantsCents >= nowWants * 0.75) {
+  const overspending = averageSpentCents > income;
+  const hasDebt = input.debtCents > 0;
+  const focus: GoalFocus = hasDebt ? 'debt' : 'savings';
+
+  if (overspending || (hasDebt && advanceApps.length > 0)) {
+    const ahead = buildPlan('ahead', input, focus);
+    const nowWants = Object.entries(input.averages)
+      .filter(([c]) => !NEEDS_CATEGORIES.has(c))
+      .reduce((s, [, v]) => s + v, 0);
+    const why = [
+      overspending ? `you’ve been spending more than comes in (about ${dollars(averageSpentCents)} vs ${dollars(income)} a month)` : '',
+      hasDebt ? `you owe ${dollars(input.debtCents)} on your card` : '',
+      advanceApps.length ? `you’ve been using ${advanceApps.join(', ')}` : '',
+    ].filter(Boolean);
+    const goal =
+      hasDebt && ahead.payoffMonths !== null
+        ? `It pays off your card in about ${ahead.payoffMonths} month${ahead.payoffMonths === 1 ? '' : 's'}, then everything goes to savings.`
+        : 'It puts at least 30% of what comes in toward savings.';
     return {
       id: 'ahead',
+      focus,
+      reason: `Get ahead is built for getting back in control, and ${joinWords(why)}. ${goal} It’s a big change — spending money goes from about ${dollars(nowWants)} to ${dollars(ahead.wantsCents)} a month.`,
+    };
+  }
+  if (hasDebt) {
+    return {
+      id: 'fifty',
       focus: 'debt',
-      reason: `You could pay off your card in about ${ahead.payoffMonths} month${ahead.payoffMonths === 1 ? '' : 's'} without a big cut to spending money — and stop paying interest.`,
+      reason: `You’re living within what comes in, and you owe ${dollars(input.debtCents)} on your card. 50/30/20 pays it down steadily (about ${plans.fifty.payoffMonths ?? '?'} months) while keeping a solid amount of spending money.`,
     };
   }
   return {
-    id: 'fifty',
-    focus: 'debt',
-    reason:
-      plans.fifty.split.needs > 50
-        ? `Your spending fits within what comes in. Your needs are ${plans.fifty.split.needs}% (over 50%), so this version of 50/30/20 shrinks wants to protect your 20%.`
-        : 'Your spending fits within what comes in, so a classic 50/30/20 split is a solid, steady plan.',
+    id: 'balanced',
+    focus: 'savings',
+    reason: 'You’re living within what comes in and have no card debt. Balanced keeps your spending about the same, sets a little aside, and makes it easy to see where you stand.',
   };
+}
+
+function joinWords(parts: string[]): string {
+  if (parts.length <= 1) return parts.join('');
+  return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 }
 
 /** Money-related habits worth calling out (cash advances, buy-now-pay-later, card interest). */

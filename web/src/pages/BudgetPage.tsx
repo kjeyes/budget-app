@@ -17,9 +17,17 @@ import { monthlyTotals } from '../../../shared/trends';
 import { api, type AppData, type BankAccount } from '../api';
 
 const PLANS: { id: PlanId; name: string; tagline: string }[] = [
-  { id: 'balanced', name: 'Balanced', tagline: 'Based on your spending. Saves a little, pays down a little, keeps the most spending money.' },
-  { id: 'fifty', name: '50 / 30 / 20', tagline: 'Up to 50% for needs, 30% for wants, at least 20% for savings and debt.' },
-  { id: 'ahead', name: 'Get ahead', tagline: 'Aggressive. At least 30% to one goal — paying off debt or building savings. Wants are capped at 20%.' },
+  {
+    id: 'balanced',
+    name: 'Balanced',
+    tagline: 'For when you’re already living within what comes in. Keeps your spending about the same, sets a little aside, and shows where you stand.',
+  },
+  { id: 'fifty', name: '50 / 30 / 20', tagline: 'A steady, classic split: up to 50% needs, 30% wants, at least 20% to savings and debt.' },
+  {
+    id: 'ahead',
+    name: 'Get ahead',
+    tagline: 'For getting back in control when you’re spending more than comes in or carrying debt. At least 30% goes to paying off debt or building savings; wants are capped at 20%.',
+  },
 ];
 
 /** Dollars as typed -> cents. */
@@ -71,7 +79,7 @@ export function BudgetPage({ data, reload }: { data: AppData; reload: () => Prom
       debtCents,
     };
     const built = Object.fromEntries(PLANS.map((p) => [p.id, buildPlan(p.id, input, focus)])) as Record<PlanId, Plan>;
-    return { built, recommended: recommendPlan(input, built, basis.s.averageSpentCents) };
+    return { built, recommended: recommendPlan(input, built, basis.s.averageSpentCents, basis.signals.apps) };
   }, [basis, debtCents, focus]);
 
   if (!basis || !plans) {
@@ -104,6 +112,7 @@ export function BudgetPage({ data, reload }: { data: AppData; reload: () => Prom
 
   function choose(id: PlanId) {
     setPlanId(id);
+    if (id === 'ahead' && id === rec.id) setFocus(rec.focus);
     setDraft(null); // show the plan's own amounts
     setStatus(null);
   }

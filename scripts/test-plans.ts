@@ -41,7 +41,9 @@ if (file) {
     console.log('   ' + Object.entries(p.budget).sort((a, b) => b[1] - a[1]).map(([c, v]) => `${categoryLabel(c)} ${$(v)}`).join(', '));
   }
   const all = { fifty: buildPlan('fifty', input), ahead: buildPlan('ahead', input), balanced: buildPlan('balanced', input) };
-  console.log('\nRecommended:', recommendPlan(input, all, s.averageSpentCents));
+  const rec = recommendPlan(input, all, s.averageSpentCents, signals.apps);
+  console.log('\nRecommended:', rec);
+  assert.equal(rec.id, 'ahead', 'overspending + debt -> Get ahead');
 }
 
 // Needs over 50%: 50/30/20 keeps needs as they are and shrinks wants to protect the 20%
@@ -52,4 +54,11 @@ assert.equal(h.split.needs, 60);
 assert.equal(h.split.wants, 20);
 assert.equal(h.split.setAside, 20);
 assert.match(h.notes[0], /more than 50%/);
+// Living within means: no debt -> Balanced; with debt -> 50/30/20
+const calm: PlanInput = { incomeCents: 300000, averages: { groceries: 50000, dining_drinks: 50000 }, bills: [], debtCents: 0 };
+const calmPlans = { fifty: buildPlan('fifty', calm), ahead: buildPlan('ahead', calm), balanced: buildPlan('balanced', calm) };
+assert.equal(recommendPlan(calm, calmPlans, 100000).id, 'balanced');
+assert.equal(recommendPlan({ ...calm, debtCents: 50000 }, calmPlans, 100000).id, 'fifty');
+assert.equal(recommendPlan(calm, calmPlans, 400000).id, 'ahead', 'overspending');
+assert.equal(recommendPlan({ ...calm, debtCents: 50000 }, calmPlans, 100000, ['Earnin']).id, 'ahead', 'debt + advances');
 console.log('\nPlan tests passed.');
