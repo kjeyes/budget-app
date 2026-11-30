@@ -1,3 +1,4 @@
+import type { CategoryDef } from '../../shared/categories';
 import type { BankAccount, Transaction } from '../../shared/types';
 export type { BankAccount };
 
@@ -37,6 +38,8 @@ export type AppData = {
   plan: SavedPlan | null;
   /** Merchant key -> true (is a bill) / false (not a bill). */
   billOverrides: Record<string, boolean>;
+  /** Your custom category list (null = defaults). */
+  categories: CategoryDef[] | null;
   timeZone: string;
 };
 export type BankInfo = {
@@ -67,6 +70,9 @@ export const api = {
   setCategory: (tx: Pick<Transaction, 'id' | 'merchant'>, category: string, applyToAll: boolean) =>
     call('POST', '/api/category', { id: tx.id, merchant: tx.merchant, category, applyToAll }),
   setBill: (merchant: string, isBill: boolean | null) => call('POST', '/api/bill', { merchant, isBill }),
+  saveCategories: (categories: CategoryDef[]) => call('PUT', '/api/categories', { categories }),
+  deleteCategory: (key: string, moveTo: string, categories: CategoryDef[]) =>
+    call<{ moved: number }>('POST', '/api/categories/delete', { key, moveTo, categories }),
   saveBudgets: (budgets: Record<string, number>, plan: SavedPlan | null) => call('PUT', '/api/budgets', { budgets, plan }),
   bank: () => call<BankInfo>('GET', '/api/bank'),
   connectBank: (setupToken: string) => call<{ added: number; warnings: string[] }>('POST', '/api/bank/connect', { setupToken }),

@@ -8,7 +8,7 @@
  *   3. Wants — absorb overspending first, all by the same percentage
  */
 import type { Budget } from './budget';
-import { NEEDS_CATEGORIES } from './plans';
+import { isNeed } from './categories';
 import { classify } from './rules';
 import { summarizeMonth } from './summary';
 import type { Transaction } from './types';
@@ -61,6 +61,8 @@ export function computeOnTrack(opts: {
   debtGoalCents: number;
   /** Today, YYYY-MM-DD (in your time zone). */
   today: string;
+  /** Last day of the period (pay-period view). Defaults to the end of the month. */
+  endDate?: string;
 }): OnTrack {
   const { budgets, today } = opts;
   const spent = new Map(summarizeMonth(opts.monthTransactions).byCategory.map((c) => [c.category, c.cents]));
@@ -69,7 +71,7 @@ export function computeOnTrack(opts: {
   const base = cats.map((category) => {
     const budgetCents = budgets[category] ?? 0;
     const spentCents = spent.get(category) ?? 0;
-    return { category, isNeed: NEEDS_CATEGORIES.has(category), budgetCents, spentCents, leftCents: budgetCents - spentCents };
+    return { category, isNeed: isNeed(category), budgetCents, spentCents, leftCents: budgetCents - spentCents };
   });
 
   const overspent = base
@@ -94,12 +96,12 @@ export function computeOnTrack(opts: {
   const wantsCanSpend = categories.filter((c) => !c.isNeed).reduce((s, c) => s + c.canSpendCents, 0);
   const [y, m, d] = today.split('-').map(Number);
   const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  const daysLeft = daysInMonth - d + 1; // including today
+  const daysLeft = opts.endDate ? Math.max(1, daysBetween(today, opts.endDate) + 1) : daysInMonth - d + 1; // including today
   const perDay = Math.floor(wantsCanSpend / daysLeft);
 
   const payday = predictPayday(opts.allTransactions, today);
   const monthEnd = `${today.slice(0, 7)}-${String(daysInMonth).padStart(2, '0')}`;
-  const nextPayday = payday && payday <= monthEnd ? payday : null;
+  const nextPayday = !opts.endDate && payday && payday <= monthEnd ? payday : null;
   const untilPayday = nextPayday ? Math.min(wantsCanSpend, perDay * daysBetween(today, nextPayday)) : null;
 
   return {

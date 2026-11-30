@@ -8,6 +8,9 @@ import { api, type AppData } from '../api';
 import { CategoryIcon, makeCategoryColors } from '../categoryStyle';
 import { allCategories, CategorySheet } from '../components/CategorySheet';
 import { DailyBars } from '../components/DailyBars';
+import { ensureCategory } from './CategoriesPage';
+import { categoryDefs } from '../../../shared/categories';
+import { daysBetween, payPeriods, periodBudget, periodLabel, scaleToPeriod } from '../../../shared/payperiod';
 import { Donut, type Slice } from '../components/Donut';
 import { MonthSwitcher } from '../components/MonthSwitcher';
 import { TransactionList } from '../components/TransactionList';
@@ -31,28 +34,58 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
   const [error, setError] = useState<string | null>(null);
   const [allEnvelopes, setAllEnvelopes] = useState(false);
 
-  const monthTxs = useMemo(() => data.transactions.filter((t) => t.date.startsWith(month)), [data.transactions, month]);
+  const now = new Date();
+  const todayKey = `${thisMonth}-${String(now.getDate()).padStart(2, '0')}`;
+
+  // Pay period (paycheck to paycheck) or calendar month — remembered on this device
+  const periods = useMemo(() => payPeriods(data.transactions, todayKey), [data.transactions, todayKey]);
+  const [view, setViewState] = useState<'period' | 'month'>(() => {
+    try {
+      return localStorage.getItem('budget.view') === 'month' ? 'month' : 'period';
+    } catch {
+      return 'period';
+    }
+  });
+  const setView = (v: 'period' | 'month') => {
+    setViewState(v);
+    try {
+      localStorage.setItem('budget.view', v);
+    } catch {
+      // private browsing: just don't remember
+    }
+  };
+  const [periodIdx, setPeriodIdx] = useState<number | null>(null); // null = current pay period
+  const period = view === 'period' && periods.length > 0 ? periods[periodIdx ?? periods.length - 1] : null;
+  const [my, mm] = month.split('-').map(Number);
+  const range = period ?? { start: `${month}-01`, end: `${month}-${String(new Date(my, mm, 0).getDate()).padStart(2, '0')}` };
+  const span = period ? 'this paycheck' : 'this month';
+
+  const monthTxs = useMemo(
+    () => data.transactions.filter((t) => t.date >= range.start && t.date <= range.end),
+    [data.transactions, range.start, range.end]
+  );
   const summary = useMemo(() => summarizeMonth(monthTxs), [monthTxs]);
   const categories = useMemo(() => allCategories(data.transactions), [data.transactions]);
   const colors = useMemo(() => makeCategoryColors(data.transactions), [data.transactions]);
 
-  const budget = budgetTotal(data.budgets);
-  const isNow = month === thisMonth;
-  const now = new Date();
-  const todayKey = `${thisMonth}-${String(now.getDate()).padStart(2, '0')}`;
+  // Budgets for this view: monthly, or scaled to the pay period's length
+  const budgets = useMemo(() => (period ? periodBudget(data.budgets, period) : data.budgets), [period, data.budgets]);
+  const budget = budgetTotal(budgets);
+  const isNow = todayKey >= range.start && todayKey <= range.end;
   const onTrack = useMemo(
     () =>
       isNow && budget > 0
         ? computeOnTrack({
-            budgets: data.budgets,
-            monthTransactions: monthTxs,
+            budgets,
+            monthTransactions: monthTxs.filter((t) => t.date <= todayKey),
             allTransactions: data.transactions,
-            savingsGoalCents: data.plan?.savingsCents ?? 0,
-            debtGoalCents: data.plan?.debtPaymentCents ?? 0,
+            savingsGoalCents: period ? scaleToPeriod(data.plan?.savingsCents ?? 0, period) : data.plan?.savingsCents ?? 0,
+            debtGoalCents: period ? scaleToPeriod(data.plan?.debtPaymentCents ?? 0, period) : data.plan?.debtPaymentCents ?? 0,
             today: todayKey,
+            endDate: period?.end,
           })
         : null,
-    [isNow, budget, data, monthTxs, todayKey]
+    [isNow, budget, budgets, data, monthTxs, todayKey, period]
   );
 
   // Donut: top 5 categories + everything else as "Other"
@@ -69,20 +102,23 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
 
   // Envelope cards: every budgeted category (plus any with spending but no budget)
   const spentBy = new Map(summary.byCategory.map((c) => [c.category, c.cents]));
-  const envelopes = [...new Set([...Object.keys(data.budgets), ...summary.byCategory.map((c) => c.category)])]
-    .map((cat) => ({ cat, budget: data.budgets[cat] ?? 0, spent: spentBy.get(cat) ?? 0 }))
+  const envelopes = [...new Set([...Object.keys(budgets), ...summary.byCategory.map((c) => c.category)])]
+    .map((cat) => ({ cat, budget: budgets[cat] ?? 0, spent: spentBy.get(cat) ?? 0 }))
     .filter((e) => e.budget > 0 || e.spent > 0)
     .sort((a, b) => b.budget - a.budget || b.spent - a.spent);
 
-  const daysToPayday = onTrack?.nextPayday
-    ? Math.round((Date.parse(onTrack.nextPayday + 'T12:00:00') - Date.parse(todayKey + 'T12:00:00')) / 86400000)
-    : null;
+  const daysToPayday = period && isNow
+    ? daysBetween(todayKey, period.end) + 1
+    : onTrack?.nextPayday
+      ? daysBetween(todayKey, onTrack.nextPayday)
+      : null;
 
   async function pick(category: string, applyToAll: boolean) {
     const tx = picking;
     setPicking(null);
     if (!tx) return;
     try {
+      await ensureCategory(category, categoryDefs(data.transactions.map((t) => t.category)));
       await api.setCategory(tx, category, applyToAll);
       await reload();
     } catch (e) {
@@ -95,8 +131,34 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
   return (
     <main className="page">
       <div className="muted">{now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</div>
-      <h1>{isNow ? 'This month' : monthLabel(month).split(' ')[0]}</h1>
-      <MonthSwitcher month={month} onChange={setMonth} />
+      <h1>{period ? (isNow ? 'This paycheck' : 'Pay period') : isNow ? 'This month' : monthLabel(month).split(' ')[0]}</h1>
+      {periods.length > 0 && (
+        <div className="segmented" role="group" aria-label="View" style={{ margin: '4px 0 12px' }}>
+          <button className={view === 'period' ? 'on' : ''} onClick={() => setView('period')}>Pay period</button>
+          <button className={view === 'month' ? 'on' : ''} onClick={() => setView('month')}>Month</button>
+        </div>
+      )}
+      {period ? (
+        <div className="month-switcher">
+          <button
+            onClick={() => setPeriodIdx(Math.max(0, (periodIdx ?? periods.length - 1) - 1))}
+            disabled={(periodIdx ?? periods.length - 1) === 0}
+            aria-label="Previous pay period"
+          >
+            ‹
+          </button>
+          <span>{periodLabel(period)}</span>
+          <button
+            onClick={() => setPeriodIdx(Math.min(periods.length - 1, (periodIdx ?? periods.length - 1) + 1))}
+            disabled={(periodIdx ?? periods.length - 1) === periods.length - 1}
+            aria-label="Next pay period"
+          >
+            ›
+          </button>
+        </div>
+      ) : (
+        <MonthSwitcher month={month} onChange={setMonth} />
+      )}
       {error && <div className="banner error">{error}</div>}
 
       {data.transactions.length === 0 ? (
@@ -127,8 +189,8 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
                     {onTrack.shortfallCents === 0
                       ? 'Your other wants were lowered to cover it — needs and goals are safe.'
                       : onTrack.beyondGoalsCents > 0
-                        ? `${formatMoney(onTrack.shortfallCents)} more than your wants can cover. Savings and debt goals are paused this month.`
-                        : `Savings this month drops to ${formatMoney(onTrack.savingsAfterCents)} to cover it.`}
+                        ? `${formatMoney(onTrack.shortfallCents)} more than your wants can cover. Savings and debt goals are paused ${span}.`
+                        : `Savings ${span} drops to ${formatMoney(onTrack.savingsAfterCents)} to cover it.`}
                   </p>
                 )}
               </>
@@ -166,7 +228,7 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
           </section>
 
           <section className="card">
-            <DailyBars month={month} transactions={monthTxs} today={isNow ? todayKey : null} />
+            <DailyBars start={range.start} end={range.end} transactions={monthTxs} today={isNow ? todayKey : null} />
           </section>
 
           {slices.length > 0 && (
@@ -243,7 +305,7 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
             <h2>Recent</h2>
             <span className="muted">Tap to change category</span>
           </div>
-          <TransactionList key={month} transactions={monthTxs} onPick={setPicking} colors={colors} limit={10} />
+          <TransactionList key={range.start} transactions={monthTxs} onPick={setPicking} colors={colors} limit={10} />
         </>
       )}
 
@@ -259,7 +321,7 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
                 <h2>{categoryLabel(openCategory)}</h2>
                 <div className="muted num">
                   {formatMoney(spentBy.get(openCategory) ?? 0)} spent
-                  {data.budgets[openCategory] ? ` of ${formatMoney(data.budgets[openCategory])}` : ''}
+                  {budgets[openCategory] ? ` of ${formatMoney(budgets[openCategory])}` : ''}
                   {onTrack?.categories.find((c) => c.category === openCategory)?.canSpendCents
                     ? ` · can spend ${formatMoney(onTrack.categories.find((c) => c.category === openCategory)!.canSpendCents)} more`
                     : ''}

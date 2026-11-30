@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { configureCategories } from '../../shared/categories';
 import { api, NotLoggedIn, type AppData } from './api';
 import { TabBar, type Tab } from './components/TabBar';
 import { BudgetPage } from './pages/BudgetPage';
@@ -34,7 +35,9 @@ export function App() {
   /** Loads (or reloads) all your data. Call after any change. */
   const reload = useCallback(async () => {
     try {
-      setData(await api.data());
+      const d = await api.data();
+      configureCategories(d.categories); // your category names and Need/Want, used everywhere
+      setData(d);
       setError(null);
     } catch (e) {
       if (e instanceof NotLoggedIn) setAuth('login');

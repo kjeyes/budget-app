@@ -9,19 +9,12 @@
  */
 import type { Budget } from './budget';
 import { merchantKey } from './categorize';
+import { isNeed } from './categories';
 import { classify } from './rules';
 import type { Transaction } from './types';
 
-/** Essentials. Everything else counts as a "want". */
-export const NEEDS_CATEGORIES = new Set([
-  'groceries',
-  'health_wellness',
-  'housing',
-  'utilities',
-  'transportation',
-  'financial',
-  'education',
-]);
+/** Whether a category is a Need comes from your category settings (see categories.ts). */
+export { isNeed } from './categories';
 
 /** Categories where a repeating charge is just a habit, not a bill (coffee, lunch…). */
 const NOT_BILL_CATEGORIES = new Set(['dining_drinks', 'groceries', 'shopping', 'sent_to_people', 'gifts_donations', 'other', 'travel']);
@@ -182,8 +175,8 @@ export function buildPlan(id: PlanId, input: PlanInput, focus: GoalFocus = 'debt
   const income = input.incomeCents;
   const cats = Object.keys(input.averages);
   for (const b of input.bills) if (!cats.includes(b.category)) cats.push(b.category);
-  const needCats = cats.filter((c) => NEEDS_CATEGORIES.has(c));
-  const wantCats = cats.filter((c) => !NEEDS_CATEGORIES.has(c));
+  const needCats = cats.filter((c) => isNeed(c));
+  const wantCats = cats.filter((c) => !isNeed(c));
   const hasDebt = input.debtCents > 0;
 
   let needs: Budget;
@@ -296,7 +289,7 @@ export function recommendPlan(
   if (overspending || (hasDebt && advanceApps.length > 0)) {
     const ahead = buildPlan('ahead', input, focus);
     const nowWants = Object.entries(input.averages)
-      .filter(([c]) => !NEEDS_CATEGORIES.has(c))
+      .filter(([c]) => !isNeed(c))
       .reduce((s, [, v]) => s + v, 0);
     const why = [
       overspending ? `you’ve been spending more than comes in (about ${dollars(averageSpentCents)} vs ${dollars(income)} a month)` : '',

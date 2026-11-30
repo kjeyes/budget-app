@@ -297,3 +297,6 @@ details.card[open] summary::after { transform: rotate(90deg); }
 .rec-box { background: var(--accent-soft); border-radius: 16px; padding: 12px 14px; margin-bottom: 12px; font-size: 14px; }
 .rec-box summary { list-style: none; cursor: pointer; }
 .rec-box summary::-webkit-details-marker { display: none; }
+.chip-want { background: var(--t5); color: var(--text); }
+select.input { appearance: auto; }
+.month-switcher button:disabled { opacity: 0.35; }

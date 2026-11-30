@@ -6,8 +6,10 @@
  */
 import { parseTransactionsCsv } from '../shared/csv';
 import { merchantKey } from '../shared/categorize';
+import { configureCategories, SPECIAL_CATEGORIES, type CategoryDef } from '../shared/categories';
 import { computeOnTrack } from '../shared/ontrack';
-import { classify } from '../shared/rules';
+import { daysBetween, payPeriods, periodBudget, periodLabel, scaleToPeriod } from '../shared/payperiod';
+import { categoryLabel, classify } from '../shared/rules';
 import { dateInZone, monthLabel, summarizeMonth } from '../shared/summary';
 import { SimpleFinError } from '../shared/simplefin';
 import { hashPassword, randomToken, safeEqual, sha256, verifyPassword } from './security';
@@ -49,6 +51,7 @@ export default {
   async scheduled(_controller, env, ctx): Promise<void> {
     ctx.waitUntil(
       (async () => {
+        await loadCategories(env.DB);
         if (await isConnected(env.DB)) await syncNow(env);
       })().catch((e) => console.error('Scheduled sync failed:', e))
     );
@@ -67,6 +70,7 @@ class HttpError extends Error {
 async function handleApi(request: Request, env: Env, url: URL): Promise<Response> {
   const db = env.DB;
   const route = `${request.method} ${url.pathname}`;
+  await loadCategories(db);
 
   // Blocks other websites from making changes on your behalf (they can't send this header).
   if (request.method !== 'GET' && request.headers.get('X-Budget') !== '1') {
@@ -127,6 +131,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
         budgets: await getBudgets(db),
         plan: JSON.parse((await getSetting(db, 'budget_plan')) ?? 'null'),
         billOverrides: JSON.parse((await getSetting(db, 'bill_overrides')) ?? '{}'),
+        categories: JSON.parse((await getSetting(db, 'categories')) ?? 'null'),
         timeZone: await timeZoneOf(db),
       });
 
@@ -166,6 +171,46 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       else if (id) await setTransactionCategory(db, id, category);
       else throw new HttpError(400, 'Nothing to change.');
       return json({ ok: true });
+    }
+
+    case 'PUT /api/categories': {
+      // Your full category list (add, rename, Need/Want)
+      const { categories } = await readJson<{ categories?: unknown }>(request);
+      await setSetting(db, 'categories', JSON.stringify(cleanCategories(categories)));
+      return json({ ok: true });
+    }
+
+    case 'POST /api/categories/delete': {
+      // Delete a category: its purchases, merchant rules and budget move to another category.
+      const body = await readJson<{ key?: string; moveTo?: string; categories?: unknown }>(request);
+      const from = body.key ?? '';
+      const to = body.moveTo ?? '';
+      if (!/^[a-z_]{2,40}$/.test(from) || !/^[a-z_]{2,40}$/.test(to) || from === to || SPECIAL_CATEGORIES.has(from)) {
+        throw new HttpError(400, 'Pick a different category to move these purchases to.');
+      }
+      const list = cleanCategories(body.categories).filter((c) => c.key !== from);
+      if (!list.some((c) => c.key === to) && !SPECIAL_CATEGORIES.has(to)) throw new HttpError(400, 'That category doesn’t exist.');
+
+      const txs = await allTransactions(db);
+      const moving = txs.filter((t) => t.category === from || (classify(t).kind === 'spending' && classify(t).category === from));
+      const upd = db.prepare('UPDATE transactions SET category = ?, user_category = 1 WHERE id = ?');
+      for (let i = 0; i < moving.length; i += 100) await db.batch(moving.slice(i, i + 100).map((t) => upd.bind(to, t.id)));
+      // Future purchases from the same merchants go to the new category too
+      const rule = db.prepare(
+        'INSERT INTO category_rules (merchant_key, category) VALUES (?, ?) ON CONFLICT(merchant_key) DO UPDATE SET category = excluded.category'
+      );
+      const keys = [...new Set(moving.map((t) => merchantKey(t.merchant)).filter(Boolean))];
+      for (let i = 0; i < keys.length; i += 100) await db.batch(keys.slice(i, i + 100).map((k) => rule.bind(k, to)));
+      await db.prepare('UPDATE category_rules SET category = ? WHERE category = ?').bind(to, from).run();
+      // Budget: add the deleted category's amount to the new one
+      const budgets = await getBudgets(db);
+      if (budgets[from]) {
+        budgets[to] = (budgets[to] ?? 0) + budgets[from];
+        delete budgets[from];
+        await saveBudgets(db, budgets);
+      }
+      await setSetting(db, 'categories', JSON.stringify(list));
+      return json({ ok: true, moved: moving.length });
     }
 
     case 'POST /api/bill': {
@@ -269,16 +314,23 @@ async function widgetSummary(request: Request, env: Env): Promise<Response> {
   const tz = await timeZoneOf(db);
   const today = dateInZone(new Date(), tz);
   const month = today.slice(0, 7);
-  const txs = await monthTransactions(db, month);
-  const summary = summarizeMonth(txs);
-  const budgets = await getBudgets(db);
-  const budgetCents = Object.values(budgets).reduce((s, c) => s + c, 0);
+  const all = await allTransactions(db);
+  const monthly = await getBudgets(db);
   const [y, m, d] = today.split('-').map(Number);
   const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
 
-  // Biggest categories this month, with their budgets
+  // Same view as the website: the current pay period if paychecks are known, else the month
+  const periods = payPeriods(all, today);
+  const period = periods.length ? periods[periods.length - 1] : null;
+  const txs = period ? all.filter((t) => t.date >= period.start && t.date <= today) : await monthTransactions(db, month);
+  const summary = summarizeMonth(txs);
+  const budgets = period ? periodBudget(monthly, period) : monthly;
+  const budgetCents = Object.values(budgets).reduce((s, c) => s + c, 0);
+
+  // Biggest categories, with their budgets
   const top = summary.byCategory.slice(0, 3).map((c) => ({
     category: c.category,
+    name: categoryLabel(c.category),
     spentCents: c.cents,
     budgetCents: budgets[c.category] ?? null,
   }));
@@ -287,21 +339,26 @@ async function widgetSummary(request: Request, env: Env): Promise<Response> {
     savingsCents?: number;
     debtPaymentCents?: number;
   } | null;
+  const scale = (c: number) => (period ? scaleToPeriod(c, period) : c);
   const onTrack =
     budgetCents > 0
       ? computeOnTrack({
           budgets,
           monthTransactions: txs,
-          allTransactions: await allTransactions(db),
-          savingsGoalCents: plan?.savingsCents ?? 0,
-          debtGoalCents: plan?.debtPaymentCents ?? 0,
+          allTransactions: all,
+          savingsGoalCents: scale(plan?.savingsCents ?? 0),
+          debtGoalCents: scale(plan?.debtPaymentCents ?? 0),
           today,
+          endDate: period?.end,
         })
       : null;
 
   return json({
     month,
     monthLabel: monthLabel(month),
+    title: period ? 'This paycheck' : monthLabel(month).split(' ')[0],
+    periodLabel: period ? periodLabel(period) : null,
+    daysToPayday: period ? daysBetween(today, period.end) + 1 : null,
     safeToSpendCents: onTrack?.wantsCanSpendCents ?? null,
     perDayCents: onTrack?.perDayCents ?? null,
     overspentCount: onTrack?.overspent.length ?? 0,
@@ -373,6 +430,25 @@ async function saveTimeZone(db: D1Database, timeZone: string | undefined): Promi
 }
 
 /* ---------- helpers ---------- */
+
+/** Loads your saved category names and Need/Want choices for this request. */
+async function loadCategories(db: D1Database): Promise<void> {
+  configureCategories(JSON.parse((await getSetting(db, 'categories')) ?? 'null'));
+}
+
+function cleanCategories(input: unknown): CategoryDef[] {
+  if (!Array.isArray(input)) throw new HttpError(400, 'Invalid categories.');
+  const seen = new Set<string>();
+  const out: CategoryDef[] = [];
+  for (const c of input.slice(0, 100)) {
+    const key = typeof c?.key === 'string' ? c.key : '';
+    const name = typeof c?.name === 'string' ? c.name.trim().slice(0, 40) : '';
+    if (!/^[a-z_]{2,40}$/.test(key) || !name || seen.has(key) || SPECIAL_CATEGORIES.has(key)) continue;
+    seen.add(key);
+    out.push({ key, name, kind: c.kind === 'need' ? 'need' : 'want' });
+  }
+  return out;
+}
 
 /** The plan you picked (shown on This Month). Only known fields are kept. */
 function cleanPlan(plan: unknown): string | null {

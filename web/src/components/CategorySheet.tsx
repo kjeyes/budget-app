@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { categoryKey, categoryLabel, STANDARD_CATEGORIES } from '../../../shared/rules';
+import { categoryDefs } from '../../../shared/categories';
+import { categoryKey, categoryLabel } from '../../../shared/rules';
 import type { Transaction } from '../../../shared/types';
 
 /** What's being changed: one purchase (has an id) or a whole merchant. */
@@ -23,9 +24,9 @@ type Props = {
 
 /** Every category to offer: the standard ones plus any you've used or made, A–Z. */
 export function allCategories(transactions: Transaction[]): string[] {
-  return [...new Set([...STANDARD_CATEGORIES, ...transactions.map((t) => t.category)])]
-    .filter((c) => c !== 'uncategorized')
-    .sort((a, b) => categoryLabel(a).localeCompare(categoryLabel(b)));
+  return [...categoryDefs(transactions.map((t) => t.category)).map((d) => d.key), 'transfers'].sort((a, b) =>
+    categoryLabel(a).localeCompare(categoryLabel(b))
+  );
 }
 
 /** Slides up to change a category (for one purchase or every purchase from a merchant). */

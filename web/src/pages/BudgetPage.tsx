@@ -4,7 +4,7 @@ import {
   buildPlan,
   findBills,
   findDebtSignals,
-  NEEDS_CATEGORIES,
+  isNeed,
   recommendPlan,
   typicalAverages,
   type GoalFocus,
@@ -47,7 +47,7 @@ export function BudgetPage({ data, reload }: { data: AppData; reload: () => Prom
     const typical = typicalAverages(data.transactions, s.months, bills);
     const signals = findDebtSignals(data.transactions, s.months);
     const nowWants = Object.entries(typical.averages)
-      .filter(([c]) => !NEEDS_CATEGORIES.has(c))
+      .filter(([c]) => !isNeed(c))
       .reduce((sum, [, v]) => sum + v, 0);
     return { s, bills, typical, signals, nowWants };
   }, [data.transactions, data.billOverrides, thisMonth]);
@@ -132,8 +132,8 @@ export function BudgetPage({ data, reload }: { data: AppData; reload: () => Prom
 
   const categories = Object.keys(shown).sort((a, b) => (budget[b] ?? 0) - (budget[a] ?? 0));
   const segments = [
-    { label: 'Needs', cents: Object.entries(budget).filter(([c]) => NEEDS_CATEGORIES.has(c)).reduce((s, [, v]) => s + v, 0), color: 'var(--seg-needs)' },
-    { label: 'Wants', cents: Object.entries(budget).filter(([c]) => !NEEDS_CATEGORIES.has(c)).reduce((s, [, v]) => s + v, 0), color: 'var(--seg-wants)' },
+    { label: 'Needs', cents: Object.entries(budget).filter(([c]) => isNeed(c)).reduce((s, [, v]) => s + v, 0), color: 'var(--seg-needs)' },
+    { label: 'Wants', cents: Object.entries(budget).filter(([c]) => !isNeed(c)).reduce((s, [, v]) => s + v, 0), color: 'var(--seg-wants)' },
     { label: 'Savings', cents: savings, color: 'var(--seg-savings)' },
     { label: 'Debt', cents: debtPay, color: 'var(--seg-debt)' },
   ].filter((s) => s.cents > 0);
@@ -280,7 +280,7 @@ export function BudgetPage({ data, reload }: { data: AppData; reload: () => Prom
           <div key={c} className="row">
             <label htmlFor={`b-${c}`} className="grow">
               {categoryLabel(c)}
-              {!NEEDS_CATEGORIES.has(c) && <span className="pill">want</span>}
+              {!isNeed(c) && <span className="pill">want</span>}
               <div className="muted num">usually {formatMoney(basis.typical.averages[c] ?? 0)}/mo</div>
             </label>
             <span className="money-input">

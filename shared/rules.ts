@@ -1,3 +1,4 @@
+import { categoryName } from './categories';
 import type { Kind, Transaction } from './types';
 
 /*
@@ -62,6 +63,15 @@ export function classify(tx: Classifiable): Counted {
   const amount = tx.amountCents;
   const transfer = (note = 'Transfer · not counted'): Counted => ({ kind: 'transfer', category, cents: 0, note });
 
+  // Cash-advance repayments: only the fee counts, even if you picked the category.
+  if (LOAN_APPS.some((re) => re.test(tx.merchant)) && amount < 0 && !COUNT_FULL_LOAN_REPAYMENT) {
+    const fee = loanFee(-amount);
+    if (fee === 0) return transfer('Loan repayment · not counted');
+    const cat = tx.userCategory ? category : 'financial';
+    const note = fee === -amount ? undefined : `Loan repayment · only ${formatCents(fee)} fee counted`;
+    return { kind: 'spending', category: cat, cents: fee, note };
+  }
+
   // A category you picked yourself always wins.
   if (tx.userCategory) {
     if (category === 'transfers') return transfer();
@@ -112,30 +122,11 @@ function formatCents(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
 }
 
-const LABELS: Record<string, string> = {
-  dining_drinks: 'Dining & Drinks',
-  health_wellness: 'Health & Wellness',
-  gifts_donations: 'Gifts & Donations',
-  sent_to_people: 'Sent to People',
-  from_people: 'From People',
-  transfers: 'Transfer (not counted)',
-};
+export { STANDARD_CATEGORIES } from './categories';
 
-/** Categories always offered in the picker, even before they've been used. */
-export const STANDARD_CATEGORIES = [
-  'dining_drinks', 'groceries', 'shopping', 'health_wellness', 'services', 'financial',
-  'transportation', 'travel', 'entertainment', 'education', 'housing', 'gifts_donations',
-  'sent_to_people', 'other', 'income', 'transfers',
-];
-
-/** 'dining_drinks' -> 'Dining & Drinks', 'pet_care' -> 'Pet Care' */
+/** 'dining_drinks' -> 'Dining & Drinks', or the name you gave the category. */
 export function categoryLabel(category: string): string {
-  if (LABELS[category]) return LABELS[category];
-  return category
-    .split('_')
-    .filter(Boolean)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(' ');
+  return categoryName(category);
 }
 
 /** A name you type for a new category -> its stored key. 'Pet care!' -> 'pet_care' */

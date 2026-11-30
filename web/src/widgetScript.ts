@@ -100,7 +100,7 @@ async function build() {
   const row = w.addStack();
   const left = row.addStack();
   left.layoutVertically();
-  label(left, data.monthLabel.split(" ")[0].toUpperCase(), 11, MUTED, "semibold");
+  label(left, (data.title || data.monthLabel.split(" ")[0]).toUpperCase(), 11, MUTED, "semibold");
   left.addSpacer(2);
   label(left, money(data.spentCents), 26, TEXT, "bold");
   label(left, "spent", 12, MUTED);
@@ -115,7 +115,7 @@ async function build() {
       // "Stay on track": what's still safe to spend on wants, after covering any overspending
       const tight = data.overspentCount > 0;
       label(left, "Safe to spend " + money(data.safeToSpendCents), 13, data.safeToSpendCents > 0 ? (tight ? ORANGE : GREEN) : RED, "semibold");
-      label(left, money(data.perDayCents) + "/day" + (tight ? " · over in " + data.overspentCount : ""), 11, MUTED);
+      label(left, money(data.perDayCents) + "/day" + (data.daysToPayday ? " · payday in " + data.daysToPayday + "d" : "") + (tight ? " · over in " + data.overspentCount : ""), 11, MUTED);
     } else {
       label(left, over ? money(-data.leftCents) + " over" : money(data.leftCents) + " left", 14, over ? RED : GREEN, "semibold");
     }
@@ -130,7 +130,7 @@ async function build() {
     label(right, "TOP", 11, MUTED, "semibold");
     right.addSpacer(4);
     for (const c of data.topCategories) {
-      const name = c.category.split("_").map((s) => s[0].toUpperCase() + s.slice(1)).join(" & ");
+      const name = c.name || c.category.split("_").map((s) => s[0].toUpperCase() + s.slice(1)).join(" ");
       label(right, name, 12, TEXT);
       const over = c.budgetCents !== null && c.spentCents > c.budgetCents;
       label(right, money(c.spentCents) + (c.budgetCents ? " / " + money(c.budgetCents) : ""), 11, over ? RED : MUTED);
