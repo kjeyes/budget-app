@@ -1,9 +1,12 @@
 import { useMemo, useState } from 'react';
-import { categoryDefs } from '../../../shared/categories';
+import { billsThisMonth } from '../../../shared/billcheck';
+import { bucketLabel, bucketTotals, groupOf, groupTotals, makeBucketer, type Group } from '../../../shared/buckets';
+import { isNeed, subcategories } from '../../../shared/categories';
 import { computeInsight, lastPeriodRecap, type Nudge } from '../../../shared/insights';
-import { daysBetween, payPeriods, periodLabel } from '../../../shared/payperiod';
-import { categoryLabel, classify } from '../../../shared/rules';
-import { currentMonthKey, formatMoney, monthLabel, summarizeMonth } from '../../../shared/summary';
+import { addDays, daysBetween, payPeriods, periodLabel } from '../../../shared/payperiod';
+import { classify } from '../../../shared/rules';
+import { currentMonthKey, formatMoney, monthLabel } from '../../../shared/summary';
+import { suggestCategories } from '../../../shared/suggestions';
 import type { Transaction } from '../../../shared/types';
 import { api, type AppData } from '../api';
 import { CategoryIcon, makeCategoryColors } from '../categoryStyle';
@@ -12,7 +15,6 @@ import { DailyBars } from '../components/DailyBars';
 import { Donut, type Slice } from '../components/Donut';
 import { MonthSwitcher } from '../components/MonthSwitcher';
 import { TransactionList } from '../components/TransactionList';
-import { ensureCategory } from './CategoriesPage';
 
 /** $1,234.56 -> big "$1,234" + small ".56" */
 function SplitMoney({ cents }: { cents: number }) {
@@ -26,14 +28,18 @@ function SplitMoney({ cents }: { cents: number }) {
 }
 
 const noCents = (c: number) => formatMoney(c).replace(/\.\d\d$/, '');
+const short = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+const GROUP_LABEL: Record<Group, string> = { bills: 'Bills', needs: 'Needs', wants: 'Wants' };
 
 export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => Promise<void> }) {
   const thisMonth = currentMonthKey();
   const [month, setMonth] = useState(thisMonth);
   const [picking, setPicking] = useState<Transaction | null>(null);
-  const [openCategory, setOpenCategory] = useState<string | null>(null);
+  const [openBucket, setOpenBucket] = useState<string | null>(null);
+  const [openGroup, setOpenGroup] = useState<Group | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [allCards, setAllCards] = useState(false);
+  const [allBills, setAllBills] = useState(false);
 
   const now = new Date();
   const todayKey = `${thisMonth}-${String(now.getDate()).padStart(2, '0')}`;
@@ -55,7 +61,7 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
       // private browsing: just don't remember
     }
   };
-  const [periodIdx, setPeriodIdx] = useState<number | null>(null); // null = current pay period
+  const [periodIdx, setPeriodIdx] = useState<number | null>(null);
   const idx = periodIdx ?? periods.length - 1;
   const period = view === 'period' && periods.length > 0 ? periods[idx] : null;
   const [my, mm] = month.split('-').map(Number);
@@ -63,15 +69,12 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
   const word = period ? 'paycheck' : 'month';
   const isNow = todayKey >= range.start && todayKey <= range.end;
 
-  const rangeTxs = useMemo(
-    () => data.transactions.filter((t) => t.date >= range.start && t.date <= range.end),
-    [data.transactions, range.start, range.end]
-  );
-  const summary = useMemo(() => summarizeMonth(rangeTxs), [rangeTxs]);
-  const categories = useMemo(() => allCategories(data.transactions), [data.transactions]);
+  const rangeTxs = useMemo(() => data.transactions.filter((t) => t.date >= range.start && t.date <= range.end), [data.transactions, range.start, range.end]);
+  const categories = allCategories();
   const colors = useMemo(() => makeCategoryColors(data.transactions), [data.transactions]);
+  const bucketer = useMemo(() => makeBucketer(data.transactions, data.billOverrides), [data.transactions, data.billOverrides, data.categories]);
 
-  // What the app has noticed — no budgets needed
+  // What's left and what the app noticed — no budgets needed
   const insight = useMemo(
     () =>
       computeInsight({
@@ -81,42 +84,67 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
         today: todayKey,
         billOverrides: data.billOverrides,
         payPeriod: !!period,
+        keyOf: bucketer.bucketOf,
       }),
-    [data.transactions, data.billOverrides, range.start, range.end, todayKey, period]
+    [data.transactions, data.billOverrides, range.start, range.end, todayKey, period, bucketer]
   );
   const nudges: Nudge[] = [...insight.nudges];
   const recap = period && isNow ? lastPeriodRecap(data.transactions, periods) : null;
   if (recap && daysBetween(range.start, todayKey) <= 3) {
-    nudges.unshift({
+    nudges.push({
       tone: recap.cents >= 0 ? 'good' : 'info',
       text: recap.cents >= 0 ? `Last paycheck (${recap.label}) you ended ${noCents(recap.cents)} ahead.` : `Last paycheck (${recap.label}) went ${noCents(-recap.cents)} past what came in.`,
     });
   }
 
-  const slices: Slice[] = useMemo(() => {
-    const top = summary.byCategory.slice(0, 5).map((c) => ({ key: c.category, label: categoryLabel(c.category), cents: c.cents, color: colors(c.category).color }));
-    const rest = summary.byCategory.slice(5).reduce((s, c) => s + c.cents, 0);
-    return rest > 0 ? [...top, { key: '_other', label: 'Everything else', cents: rest, color: 'var(--c-other)' }] : top;
-  }, [summary, colors]);
+  // This month's bills, with the ones due before payday highlighted
+  const nextPayday = periods.length ? addDays(periods[periods.length - 1].end, 1) : null;
+  const bills = useMemo(() => billsThisMonth(data.transactions, data.billOverrides, todayKey, nextPayday), [data.transactions, data.billOverrides, todayKey, nextPayday]);
+  const billsPaid = bills.filter((b) => b.status === 'paid').length;
+  const billsLeft = bills.filter((b) => b.status !== 'paid').reduce((s, b) => s + Math.max(0, b.cents - b.paidCents), 0);
+  for (const b of bills.filter((x) => x.status === 'late')) {
+    nudges.unshift({ tone: 'alert', text: `${b.merchant} usually comes out around ${short(b.dueOn)} and hasn’t yet. Worth checking it’s paid.` });
+  }
 
-  const spentBy = new Map(summary.byCategory.map((c) => [c.category, c.cents]));
+  // A suggested category (you can say No thanks)
+  const suggestions = useMemo(
+    () => suggestCategories(data.transactions, bucketer, subcategories(), data.dismissedSuggestions ?? []),
+    [data.transactions, bucketer, data.dismissedSuggestions]
+  );
+  const suggestion = suggestions[0];
+
+  const groups = groupTotals(rangeTxs, bucketer);
+  const slices: Slice[] = (['bills', 'needs', 'wants'] as Group[])
+    .map((g) => ({ key: g, label: GROUP_LABEL[g], cents: groups[g], color: colors(g).color }))
+    .filter((s) => s.cents > 0);
+  const spent = groups.bills + groups.needs + groups.wants;
   const daysToPayday = period && isNow ? daysBetween(todayKey, period.end) + 1 : null;
   const left = insight.leftCents;
 
-  async function pick(category: string, applyToAll: boolean) {
-    const tx = picking;
-    setPicking(null);
-    if (!tx) return;
+  async function act(fn: () => Promise<unknown>) {
     try {
-      await ensureCategory(category, categoryDefs(data.transactions.map((t) => t.category)));
-      await api.setCategory(tx, category, applyToAll);
+      await fn();
       await reload();
+      setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
   }
 
-  const categoryTxs = openCategory ? rangeTxs.filter((t) => classify(t).kind === 'spending' && classify(t).category === openCategory) : [];
+  async function pick(category: string, applyToAll: boolean) {
+    const tx = picking;
+    setPicking(null);
+    if (tx) await act(() => api.setCategory(tx, category, applyToAll));
+  }
+
+  const listFor = (pred: (b: string) => boolean) => rangeTxs.filter((t) => {
+    const b = bucketer.bucketOf(t);
+    return b !== null && pred(b);
+  });
+  const sheetTxs = openBucket ? listFor((b) => b === openBucket) : openGroup ? listFor((b) => groupOf(b) === openGroup) : [];
+  const groupBreakdown = openGroup
+    ? [...bucketTotals(listFor((b) => groupOf(b) === openGroup), bucketer)].sort((a, b) => b[1] - a[1])
+    : [];
 
   return (
     <main className="page">
@@ -148,7 +176,7 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
         </div>
       ) : (
         <>
-          {/* Hero: what's left — worked out for you */}
+          {/* What's left — worked out for you */}
           <section className="card hero">
             {isNow ? (
               <>
@@ -164,19 +192,12 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
             ) : (
               <>
                 <div className="label">Spent</div>
-                <div className="hero-amount">
-                  <SplitMoney cents={summary.spentCents} />
-                </div>
-                <div className="status">
-                  {summary.incomeCents - summary.spentCents >= 0
-                    ? `Ended ${noCents(summary.incomeCents - summary.spentCents)} ahead`
-                    : `Went ${noCents(summary.spentCents - summary.incomeCents)} past what came in`}
-                </div>
+                <div className="hero-amount"><SplitMoney cents={spent} /></div>
               </>
             )}
             <div className="hero-split num">
-              <div><span className="label">In</span><strong>{noCents(isNow ? insight.inCents : summary.incomeCents)}</strong></div>
-              <div><span className="label">Spent</span><strong>{noCents(isNow ? insight.spentCents : summary.spentCents)}</strong></div>
+              <div><span className="label">In</span><strong>{noCents(insight.inCents)}</strong></div>
+              <div><span className="label">Spent</span><strong>{noCents(isNow ? insight.spentCents : spent)}</strong></div>
               {isNow && insight.billsDueCents > 0 && (
                 <div><span className="label">Bills to come</span><strong>{noCents(insight.billsDueCents)}</strong></div>
               )}
@@ -188,12 +209,70 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
               <h2>Heads up</h2>
               <ul className="nudges">
                 {nudges.map((n, i) => (
-                  <li key={i} className={`nudge ${n.tone}`} onClick={() => n.category && setOpenCategory(n.category)}>
+                  <li key={i} className={`nudge ${n.tone}`} onClick={() => n.category && setOpenBucket(n.category)}>
                     <span className="nudge-dot" aria-hidden="true">{n.tone === 'alert' ? '!' : n.tone === 'good' ? '✓' : 'i'}</span>
                     <span>{n.text}</span>
                   </li>
                 ))}
               </ul>
+            </section>
+          )}
+
+          {/* Bills this month — so you know they're handled */}
+          {bills.length > 0 && (
+            <section className="card">
+              <div className="title-row">
+                <h2>Bills this month</h2>
+                <span className="muted num">{billsPaid} of {bills.length} paid</span>
+              </div>
+              <div className="track" style={{ marginBottom: 6 }}>
+                <div className="fill" style={{ width: `${(billsPaid / bills.length) * 100}%`, background: 'var(--c1)' }} />
+              </div>
+              <div className="muted" style={{ marginBottom: 6 }}>
+                {billsLeft > 0 ? `${noCents(billsLeft)} still to come — already set aside.` : 'All paid for this month.'}
+              </div>
+              {bills.slice(0, allBills ? undefined : 5).map((b) => (
+                <div key={b.merchant} className={`row bill-row ${b.status}`}>
+                  <span className="bill-check" aria-hidden="true">{b.status === 'paid' ? '✓' : b.status === 'late' ? '!' : ''}</span>
+                  <div className="grow">
+                    <div>{b.merchant}{b.count > 1 ? ` (${b.count})` : ''}</div>
+                    <div className="muted" style={{ fontSize: 12 }}>
+                      {b.status === 'paid'
+                        ? `Paid ${short(b.paidOn!)}`
+                        : b.status === 'late'
+                          ? `Usually ~${short(b.dueOn)} · not seen yet`
+                          : `Due ~${short(b.dueOn)}${b.paidCount ? ` · ${b.paidCount} of ${b.count} paid` : ''}`}
+                      {b.beforePayday && <span className="pill">before payday</span>}
+                    </div>
+                  </div>
+                  <span className="num">{noCents(b.cents)}</span>
+                </div>
+              ))}
+              {bills.length > 5 && (
+                <button className="link-btn" onClick={() => setAllBills(!allBills)}>{allBills ? 'Show fewer' : `Show all ${bills.length}`}</button>
+              )}
+            </section>
+          )}
+
+          {suggestion && (
+            <section className="card suggestion">
+              <div className="label">Suggestion</div>
+              <p style={{ margin: '4px 0 10px' }}>
+                <strong>{suggestion.merchants.slice(0, 3).join(', ')}{suggestion.merchants.length > 3 ? ` +${suggestion.merchants.length - 3} more` : ''}</strong>
+                {' '}— {suggestion.count} purchases, {noCents(suggestion.cents)}. Make a “<strong>{suggestion.name}</strong>” category for them under {suggestion.kind === 'need' ? 'Needs' : 'Wants'}?
+              </p>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button className="btn" style={{ flex: 1 }} onClick={() => act(() => api.acceptSuggestion({ key: suggestion.id, name: suggestion.name, kind: suggestion.kind, merchants: suggestion.merchants }))}>
+                  Add
+                </button>
+                <button className="btn secondary" style={{ flex: 1 }} onClick={() => act(() => api.dismissSuggestion(suggestion.id))}>
+                  No thanks
+                </button>
+              </div>
+              <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }}>
+                No thanks keeps them in {suggestion.kind === 'need' ? 'Needs' : 'Wants'} without a category.
+                {suggestions.length > 1 && <> · <a href="#/budget">{suggestions.length - 1} more suggestions</a></>}
+              </p>
             </section>
           )}
 
@@ -207,16 +286,15 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
                 <h2>Where it went</h2>
                 <a href="#/categories" className="small-link" style={{ marginBottom: 10 }}>Categories ›</a>
               </div>
-              <Donut slices={slices} centerLabel="Spent" centerCents={summary.spentCents} />
+              <Donut slices={slices} centerLabel="Spent" centerCents={spent} onOpen={(k) => setOpenGroup(k as Group)} />
             </section>
           )}
 
-          {/* Each category compared with your usual — nothing to fill in */}
-          {insight.categories.length > 0 && isNow && (
+          {/* Needs, Wants and your categories compared with your usual (bills left out) */}
+          {isNow && insight.categories.length > 0 && (
             <>
               <div className="section-title">
                 <h2>Compared with your usual</h2>
-                <span className="muted">bills not included</span>
               </div>
               <div className="envelopes">
                 {insight.categories.slice(0, allCards ? undefined : 6).map((c) => {
@@ -225,19 +303,12 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
                   const diff = c.spentCents - c.usualByNowCents;
                   const badge = c.usualByNowCents === 0 ? (c.spentCents > 0 ? 'New' : null) : diff > Math.max(2500, c.usualByNowCents * 0.3) ? 'Above usual' : diff < -c.usualByNowCents * 0.3 ? 'Under' : 'Usual';
                   return (
-                    <button
-                      key={c.category}
-                      className="env"
-                      onClick={() => setOpenCategory(c.category)}
-                      style={{ background: `linear-gradient(to top, color-mix(in srgb, ${color} 26%, ${tint}) ${pct}%, ${tint} ${pct}%)` }}
-                    >
+                    <button key={c.category} className="env" onClick={() => setOpenBucket(c.category)} style={{ background: `linear-gradient(to top, color-mix(in srgb, ${color} 26%, ${tint}) ${pct}%, ${tint} ${pct}%)` }}>
                       <div className="env-top">
-                        <span className="env-icon" style={{ background: color }}>
-                          <CategoryIcon category={c.category} />
-                        </span>
+                        <span className="env-icon" style={{ background: color }}><CategoryIcon category={c.category} /></span>
                         {badge && <span className="env-badge">{badge}</span>}
                       </div>
-                      <div className="env-name">{categoryLabel(c.category)}</div>
+                      <div className="env-name">{bucketLabel(c.category)}</div>
                       <div className="env-amount">{noCents(c.spentCents)}</div>
                       <div className="env-sub">usually {noCents(c.usualByNowCents)} by now</div>
                     </button>
@@ -245,36 +316,46 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
                 })}
               </div>
               {insight.categories.length > 6 && (
-                <button className="link-btn" onClick={() => setAllCards(!allCards)}>
-                  {allCards ? 'Show fewer' : `Show all ${insight.categories.length}`}
-                </button>
+                <button className="link-btn" onClick={() => setAllCards(!allCards)}>{allCards ? 'Show fewer' : `Show all ${insight.categories.length}`}</button>
               )}
             </>
           )}
 
           <div className="section-title">
             <h2>Recent</h2>
-            <span className="muted">Tap to change category</span>
+            <span className="muted">Tap to change</span>
           </div>
-          <TransactionList key={range.start} transactions={rangeTxs} onPick={setPicking} colors={colors} limit={10} />
+          <TransactionList key={range.start} transactions={rangeTxs} onPick={setPicking} colors={colors} bucketOf={bucketer.bucketOf} limit={10} />
         </>
       )}
 
-      {/* One category's purchases in this period */}
-      {openCategory && !picking && (
-        <div className="sheet-backdrop" onClick={() => setOpenCategory(null)}>
-          <div className="sheet" role="dialog" aria-modal="true" aria-label={categoryLabel(openCategory)} onClick={(e) => e.stopPropagation()}>
+      {/* What's inside a group or category */}
+      {(openBucket || openGroup) && !picking && (
+        <div className="sheet-backdrop" onClick={() => { setOpenBucket(null); setOpenGroup(null); }}>
+          <div className="sheet" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
             <div className="sheet-header">
-              <span className="env-icon" style={{ background: colors(openCategory).color, width: 40, height: 40 }}>
-                <CategoryIcon category={openCategory} />
+              <span className="env-icon" style={{ background: colors(openBucket ?? openGroup!).color, width: 40, height: 40 }}>
+                <CategoryIcon category={openBucket ?? openGroup!} />
               </span>
               <div className="grow">
-                <h2>{categoryLabel(openCategory)}</h2>
-                <div className="muted num">{formatMoney(spentBy.get(openCategory) ?? 0)} this {word}</div>
+                <h2>{openBucket ? bucketLabel(openBucket) : GROUP_LABEL[openGroup!]}</h2>
+                <div className="muted num">{formatMoney(sheetTxs.reduce((s, t) => s + classify(t).cents, 0))} this {word}</div>
               </div>
-              <button className="link-btn" style={{ width: 'auto', padding: '4px 0' }} onClick={() => setOpenCategory(null)}>Done</button>
+              <button className="link-btn" style={{ width: 'auto', padding: '4px 0' }} onClick={() => { setOpenBucket(null); setOpenGroup(null); }}>Done</button>
             </div>
-            <TransactionList transactions={categoryTxs} onPick={setPicking} colors={colors} limit={50} />
+            {openGroup && groupBreakdown.length > 1 && (
+              <div className="card" style={{ padding: '6px 14px' }}>
+                {groupBreakdown.map(([k, cents]) => (
+                  <button key={k} className="legend-row" onClick={() => { setOpenGroup(null); setOpenBucket(k); }}>
+                    <span className="swatch" style={{ background: colors(k).color }} />
+                    <span className="grow">{k === openGroup ? `${GROUP_LABEL[openGroup]} — no category` : bucketLabel(k)}</span>
+                    <span className="num">{formatMoney(cents)}</span>
+                    <span className="muted">›</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <TransactionList transactions={sheetTxs} onPick={setPicking} colors={colors} bucketOf={bucketer.bucketOf} limit={50} />
           </div>
         </div>
       )}
@@ -282,12 +363,12 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
       <CategorySheet
         target={
           picking
-            ? {
-                merchant: picking.merchant,
-                id: picking.id,
-                subtitle: `${formatMoney(picking.amountCents)} · ${picking.date}`,
-                current: classify(picking).kind === 'transfer' && picking.category === 'transfers' ? 'transfers' : classify(picking).category,
-              }
+            ? (() => {
+                const b = bucketer.bucketOf(picking);
+                const c = classify(picking);
+                const current = c.kind === 'transfer' ? 'transfers' : b === 'bills' || b === null ? (isNeed(c.category) ? 'needs' : 'wants') : b;
+                return { merchant: picking.merchant, id: picking.id, subtitle: `${formatMoney(picking.amountCents)} · ${picking.date}`, current };
+              })()
             : null
         }
         categories={categories}

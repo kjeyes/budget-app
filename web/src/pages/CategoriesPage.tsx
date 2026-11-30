@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { categoryDefs, type CategoryDef, type CategoryKind } from '../../../shared/categories';
+import { subcategories, type CategoryDef, type CategoryKind } from '../../../shared/categories';
+import { bucketLabel, makeBucketer } from '../../../shared/buckets';
 import { merchantKey } from '../../../shared/categorize';
 import { findBills } from '../../../shared/plans';
 import { categoryKey, categoryLabel, classify } from '../../../shared/rules';
@@ -36,23 +37,25 @@ export function CategoriesPage({ data, reload }: { data: AppData; reload: () => 
   const [adding, setAdding] = useState(false);
 
   const thisMonth = currentMonthKey();
-  const defs = useMemo(() => categoryDefs(data.transactions.map((t) => t.category)), [data.transactions, data.categories]);
+  const defs = useMemo(() => subcategories(), [data.categories]);
+  const registry = data.categories ?? [];
+  const bucketer = useMemo(() => makeBucketer(data.transactions, data.billOverrides), [data.transactions, data.billOverrides, data.categories]);
   const colors = useMemo(() => makeCategoryColors(data.transactions), [data.transactions]);
-  const pickerCats = useMemo(() => allCategories(data.transactions), [data.transactions, data.categories]);
+  const pickerCats = useMemo(() => allCategories(), [data.categories]);
 
   // Per category: purchases (all time) and this month's total
   const byCat = useMemo(() => {
     const map = new Map<string, { txs: Transaction[]; monthCents: number }>();
     for (const t of data.transactions) {
-      const c = classify(t);
-      if (c.kind !== 'spending') continue;
-      const e = map.get(c.category) ?? { txs: [], monthCents: 0 };
+      const key = bucketer.bucketOf(t);
+      if (!key) continue;
+      const e = map.get(key) ?? { txs: [], monthCents: 0 };
       e.txs.push(t);
-      if (t.date.startsWith(thisMonth)) e.monthCents += c.cents;
-      map.set(c.category, e);
+      if (t.date.startsWith(thisMonth)) e.monthCents += classify(t).cents;
+      map.set(key, e);
     }
     return map;
-  }, [data.transactions, thisMonth]);
+  }, [data.transactions, thisMonth, bucketer]);
 
   const merchants = useMemo(() => {
     const autoBills = new Set(findBills(data.transactions).map((b) => merchantKey(b.merchant)));
@@ -66,7 +69,7 @@ export function CategoriesPage({ data, reload }: { data: AppData; reload: () => 
       let row = map.get(key);
       if (!row) {
         row = {
-          key, merchant: tx.merchant, latest: tx, count: 0, spentCents: 0, isTransfer: c.kind === 'transfer', category: c.category,
+          key, merchant: tx.merchant, latest: tx, count: 0, spentCents: 0, isTransfer: c.kind === 'transfer', category: bucketer.bucketOf(tx) ?? c.category,
           autoBill: autoBills.has(key), override: data.billOverrides[key], isBill: finalBills.has(key),
         };
         map.set(key, row);
@@ -75,7 +78,7 @@ export function CategoriesPage({ data, reload }: { data: AppData; reload: () => 
       if (c.kind === 'spending') row.spentCents += c.cents;
     }
     return [...map.values()].sort((a, b) => b.spentCents - a.spentCents || b.count - a.count);
-  }, [data.transactions, data.billOverrides]);
+  }, [data.transactions, data.billOverrides, bucketer]);
 
   async function act(fn: () => Promise<unknown>) {
     try {
@@ -121,7 +124,7 @@ export function CategoriesPage({ data, reload }: { data: AppData; reload: () => 
               onCancel={() => setAdding(false)}
               onAdd={(def) => {
                 setAdding(false);
-                act(() => api.saveCategories([...defs, def]));
+                act(() => api.acceptSuggestion({ key: def.key, name: def.name, kind: def.kind, merchants: [] }));
               }}
             />
           ) : (
@@ -129,27 +132,39 @@ export function CategoriesPage({ data, reload }: { data: AppData; reload: () => 
               + Add category
             </button>
           )}
-          <div className="tx-list">
-            {defs.map((d) => {
-              const e = byCat.get(d.key);
-              const { color, tint } = colors(d.key);
-              return (
-                <button key={d.key} className="tx" onClick={() => setOpenCat(d.key)}>
-                  <span className="tx-icon" style={{ background: tint, color }}>
-                    <CategoryIcon category={d.key} />
-                  </span>
-                  <span className="left">
-                    <div className="merchant">{d.name}</div>
-                    <div className="details">
-                      {e ? `${e.txs.length} purchase${e.txs.length === 1 ? '' : 's'}` : 'No purchases'}
-                      {e?.monthCents ? ` · ${formatMoney(e.monthCents)} this month` : ''}
-                    </div>
-                  </span>
-                  <span className={`chip ${d.kind === 'need' ? '' : 'chip-want'}`}>{d.kind === 'need' ? 'Need' : 'Want'}</span>
-                </button>
-              );
-            })}
-          </div>
+          {(['need', 'want'] as const).map((kind) => {
+            const general = kind === 'need' ? 'needs' : 'wants';
+            const rows = [{ key: general, name: `${kind === 'need' ? 'Needs' : 'Wants'} — no category`, kind } as CategoryDef, ...defs.filter((d) => d.kind === kind)];
+            return (
+              <div key={kind} style={{ marginBottom: 14 }}>
+                <div className="section-title" style={{ marginTop: 6 }}>
+                  <h2>{kind === 'need' ? 'Needs' : 'Wants'}</h2>
+                  <span className="muted">{rows.length - 1} categor{rows.length - 1 === 1 ? 'y' : 'ies'}</span>
+                </div>
+                <div className="tx-list">
+                  {rows.map((d) => {
+                    const e = byCat.get(d.key);
+                    const { color, tint } = colors(d.key);
+                    return (
+                      <button key={d.key} className="tx" onClick={() => setOpenCat(d.key)}>
+                        <span className="tx-icon" style={{ background: tint, color }}>
+                          <CategoryIcon category={d.key} />
+                        </span>
+                        <span className="left">
+                          <div className="merchant">{d.name}</div>
+                          <div className="details">
+                            {e ? `${e.txs.length} purchase${e.txs.length === 1 ? '' : 's'}` : 'No purchases'}
+                            {e?.monthCents ? ` · ${formatMoney(e.monthCents)} this month` : ''}
+                          </div>
+                        </span>
+                        <span className="muted">›</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
           {(byCat.get('uncategorized')?.txs.length ?? 0) > 0 && (
             <button className="btn block mt" onClick={() => setOpenCat('uncategorized')}>
               {byCat.get('uncategorized')!.txs.length} purchases need a category
@@ -175,7 +190,7 @@ export function CategoriesPage({ data, reload }: { data: AppData; reload: () => 
                       {m.spentCents > 0 ? ` · ${formatMoney(m.spentCents)}` : ''}
                     </div>
                   </span>
-                  <span className={`chip ${m.category === 'uncategorized' ? 'chip-warn' : ''}`}>{m.isTransfer ? 'Transfer' : categoryLabel(m.category)}</span>
+                  <span className="chip">{m.isTransfer ? 'Transfer' : m.category === 'bills' ? 'Bill' : m.category === 'needs' ? 'Need' : m.category === 'wants' ? 'Want' : bucketLabel(m.category)}</span>
                 </button>
               ))}
           </div>
@@ -184,17 +199,17 @@ export function CategoriesPage({ data, reload }: { data: AppData; reload: () => 
 
       {openCat && !pickingTx && !openMerchant && (
         <CategoryDetail
-          def={defs.find((d) => d.key === openCat) ?? { key: openCat, name: categoryLabel(openCat), kind: 'want' }}
+          def={defs.find((d) => d.key === openCat) ?? { key: openCat, name: openCat === 'needs' ? 'Needs — no category' : openCat === 'wants' ? 'Wants — no category' : bucketLabel(openCat), kind: openCat === 'needs' ? 'need' : 'want' }}
           defs={defs}
           txs={byCat.get(openCat)?.txs ?? []}
           colors={colors}
           onClose={() => setOpenCat(null)}
           onPickTx={setPickingTx}
           onOpenMerchant={(m) => setOpenMerchant(merchantKey(m))}
-          onSave={(def) => act(() => api.saveCategories(defs.map((d) => (d.key === def.key ? def : d))))}
+          onSave={(def) => act(() => api.saveCategories(registry.map((d) => (d.key === def.key ? { ...def, sub: true } : d))))}
           onDelete={(moveTo) => {
             setOpenCat(null);
-            act(() => api.deleteCategory(openCat, moveTo, defs));
+            act(() => api.deleteCategory(openCat, moveTo, registry));
           }}
         />
       )}
@@ -206,7 +221,7 @@ export function CategoriesPage({ data, reload }: { data: AppData; reload: () => 
           const tx = pickingTx ?? om?.latest;
           setPickingTx(null);
           setOpenMerchant(null);
-          if (tx) act(() => ensureCategory(category, defs).then(() => api.setCategory(tx, category, pickingTx ? applyToAll : true)));
+          if (tx) act(() => api.setCategory(tx, category, pickingTx ? applyToAll : true));
         }}
         onBill={(isBill) => om && act(() => api.setBill(om.latest.merchant, isBill))}
         onClose={() => {
@@ -268,9 +283,12 @@ function CategoryDetail({
   const [name, setName] = useState(def.name);
   const [kind, setKind] = useState<CategoryKind>(def.kind);
   const [deleting, setDeleting] = useState(false);
-  const others = defs.filter((d) => d.key !== def.key);
-  const [moveTo, setMoveTo] = useState(others[0]?.key ?? '');
-  const special = def.key === 'uncategorized';
+  const others = [
+    { key: def.kind === 'need' ? 'needs' : 'wants', name: `${def.kind === 'need' ? 'Needs' : 'Wants'} — no category` },
+    ...defs.filter((d) => d.key !== def.key),
+  ];
+  const [moveTo, setMoveTo] = useState(others[0].key);
+  const special = def.key === 'uncategorized' || def.key === 'needs' || def.key === 'wants';
   const changed = name.trim() !== def.name || kind !== def.kind;
 
   // Merchants in this category, biggest first
@@ -299,7 +317,7 @@ function CategoryDetail({
           <section className="card stack">
             <input className="input" value={name} onChange={(e) => setName(e.target.value)} aria-label="Category name" />
             <KindSwitch kind={kind} onChange={setKind} />
-            <div className="muted" style={{ fontSize: 13 }}>Needs are protected when you overspend; wants get trimmed first.</div>
+            <div className="muted" style={{ fontSize: 13 }}>Is this category a Need or a Want?</div>
             {changed && (
               <button className="btn block" disabled={!name.trim()} onClick={() => onSave({ ...def, name: name.trim(), kind })}>
                 Save changes

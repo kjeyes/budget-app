@@ -1,11 +1,14 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { bucketLabel, makeBucketer } from '../../../shared/buckets';
+import { subcategories } from '../../../shared/categories';
+import { suggestCategories } from '../../../shared/suggestions';
 import { merchantKey } from '../../../shared/categorize';
 import { usualPerDay } from '../../../shared/insights';
 import { payPeriods, periodDays, paydays } from '../../../shared/payperiod';
 import { findBills, findDebtSignals } from '../../../shared/plans';
 import { categoryLabel, classify } from '../../../shared/rules';
 import { currentMonthKey, formatMoney } from '../../../shared/summary';
-import type { AppData } from '../api';
+import { api, type AppData } from '../api';
 import { CategoryIcon, makeCategoryColors } from '../categoryStyle';
 import { BillsEditor } from '../components/BillsEditor';
 
@@ -26,7 +29,8 @@ export function InsightsPage({ data, reload }: { data: AppData; reload: () => Pr
     const past = periods.slice(0, -1).slice(-6);
     const bills = findBills(data.transactions, data.billOverrides);
     const billKeys = new Set(bills.map((b) => merchantKey(b.merchant)));
-    const usual = usualPerDay(data.transactions, past, billKeys);
+    const bucketer = makeBucketer(data.transactions, data.billOverrides);
+    const usual = usualPerDay(data.transactions, past, billKeys, bucketer.bucketOf);
     const days = past.length ? median(past.map(periodDays)) : 14;
     const paycheckAmounts = paydays(data.transactions).map((d) =>
       data.transactions.filter((t) => t.date === d && classify(t).kind === 'income').reduce((s, t) => s + t.amountCents, 0)
@@ -41,8 +45,19 @@ export function InsightsPage({ data, reload }: { data: AppData; reload: () => Pr
       totalPerPaycheck: Math.round(usual.totalPerDay * days),
       paycheck: median(paycheckAmounts.slice(-6)),
       signals: findDebtSignals(data.transactions, months),
+      suggestions: suggestCategories(data.transactions, bucketer, subcategories(), data.dismissedSuggestions ?? []),
     };
-  }, [data.transactions, data.billOverrides, today]);
+  }, [data.transactions, data.billOverrides, data.categories, data.dismissedSuggestions, today]);
+  const [error, setError] = useState<string | null>(null);
+  const act = async (fn: () => Promise<unknown>) => {
+    try {
+      await fn();
+      await reload();
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   return (
     <main className="page">
@@ -74,11 +89,36 @@ export function InsightsPage({ data, reload }: { data: AppData; reload: () => Pr
                 <span className="tx-icon" style={{ background: tint, color }}>
                   <CategoryIcon category={c.category} />
                 </span>
-                <span className="grow">{categoryLabel(c.category)}</span>
+                <span className="grow">{c.category === 'needs' ? 'Needs — no category' : c.category === 'wants' ? 'Wants — no category' : bucketLabel(c.category)}</span>
                 <span className="num">{noCents(c.cents)}</span>
               </div>
             );
           })}
+        </section>
+      )}
+
+      {error && <div className="banner error">{error}</div>}
+      {learned.suggestions.length > 0 && (
+        <section className="card">
+          <h2>Suggested categories</h2>
+          <p className="muted" style={{ marginTop: -4 }}>Optional. “No thanks” keeps those purchases in Needs or Wants without a category.</p>
+          {learned.suggestions.map((s) => (
+            <div key={s.id} className="row" style={{ alignItems: 'flex-start' }}>
+              <div className="grow">
+                <div>
+                  <strong>{s.name}</strong> <span className="pill">{s.kind === 'need' ? 'Need' : 'Want'}</span>
+                </div>
+                <div className="muted" style={{ fontSize: 13 }}>
+                  {s.merchants.slice(0, 4).join(', ')}
+                  {s.merchants.length > 4 ? ` +${s.merchants.length - 4}` : ''} · {s.count} purchases · {noCents(s.cents)}
+                </div>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <button className="mini-btn" onClick={() => act(() => api.acceptSuggestion({ key: s.id, name: s.name, kind: s.kind, merchants: s.merchants }))}>Add</button>
+                <button className="mini-btn" style={{ background: 'transparent', color: 'var(--muted)' }} onClick={() => act(() => api.dismissSuggestion(s.id))}>No thanks</button>
+              </div>
+            </div>
+          ))}
         </section>
       )}
 

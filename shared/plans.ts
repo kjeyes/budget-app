@@ -9,7 +9,7 @@
  */
 import type { Budget } from './budget';
 import { merchantKey } from './categorize';
-import { isNeed } from './categories';
+import { isNeed, isSubcategory } from './categories';
 import { classify } from './rules';
 import type { Transaction } from './types';
 
@@ -36,7 +36,8 @@ export function findBills(transactions: Transaction[], overrides: BillOverrides 
     if (c.kind !== 'spending' || c.cents <= 0) continue;
     const key = merchantKey(tx.merchant);
     if (overrides[key] === false) continue; // you said it's not a bill
-    if (overrides[key] !== true && (c.cents < 300 || NOT_BILL_CATEGORIES.has(c.category))) continue;
+    // Your own categories live inside Needs/Wants, so they're never auto-detected as bills (mark one as a bill yourself if it is)
+    if (overrides[key] !== true && (c.cents < 300 || NOT_BILL_CATEGORIES.has(c.category) || isSubcategory(c.category))) continue;
     const g = groups.get(key) ?? { merchant: tx.merchant, category: c.category, charges: [] };
     g.charges.push({ month: tx.date.slice(0, 7), cents: c.cents });
     groups.set(key, g);

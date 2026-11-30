@@ -22,7 +22,6 @@ export function isCountedAccount(account: string): boolean {
 /** Merchants that are really just money moving between your own accounts. */
 const TRANSFER_MERCHANTS: RegExp[] = [
   /^roundup\b/i, // SoFi round-ups into savings
-  /capital one/i, // paying the credit card (the card purchases are already counted)
   /^(to|from) (savings|checking)/i,
   /money manual adjustment/i,
   /^move money/i,
@@ -58,10 +57,28 @@ export type Counted = {
 
 type Classifiable = Pick<Transaction, 'merchant' | 'category' | 'account' | 'amountCents' | 'userCategory'>;
 
+/**
+ * Credit cards: the PAYMENT to the card (from checking) is what leaves your paycheck, so it counts —
+ * as a bill. Purchases and interest on the card itself are shown but not counted, so nothing is counted twice.
+ */
+const CARD_ACCOUNTS: RegExp[] = [/ventureone/i, /credit/i, /\bcard\b/i];
+const CARD_PAYMENTS: RegExp[] = [/capital one/i];
+
+export function isCardAccount(account: string): boolean {
+  return CARD_ACCOUNTS.some((re) => re.test(account));
+}
+
 export function classify(tx: Classifiable): Counted {
   const category = tx.category.toLowerCase();
   const amount = tx.amountCents;
   const transfer = (note = 'Transfer · not counted'): Counted => ({ kind: 'transfer', category, cents: 0, note });
+
+  if (isCardAccount(tx.account)) {
+    return transfer(amount < 0 ? 'On your card · counted when you pay Capital One' : 'Card payment received');
+  }
+  if (CARD_PAYMENTS.some((re) => re.test(tx.merchant)) && amount < 0) {
+    return { kind: 'spending', category: 'card_payment', cents: -amount };
+  }
 
   // Cash-advance repayments: only the fee counts, even if you picked the category.
   if (LOAN_APPS.some((re) => re.test(tx.merchant)) && amount < 0 && !COUNT_FULL_LOAN_REPAYMENT) {

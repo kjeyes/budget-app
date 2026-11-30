@@ -10,6 +10,8 @@ type Props = {
   centerCents: number;
   /** Optional: what a percentage is "of" in the legend (defaults to the total of the slices). */
   percentOf?: number;
+  /** Called when a legend row is tapped (e.g. to open what's inside). */
+  onOpen?: (key: string) => void;
 };
 
 const SIZE = 200;
@@ -18,7 +20,7 @@ const R = (SIZE - STROKE) / 2;
 const C = 2 * Math.PI * R;
 
 /** A simple donut chart with a legend. Tap a slice or legend row to see it in the middle. */
-export function Donut({ slices, centerLabel, centerCents, percentOf }: Props) {
+export function Donut({ slices, centerLabel, centerCents, percentOf, onOpen }: Props) {
   const [picked, setPicked] = useState<string | null>(null);
   const total = slices.reduce((s, x) => s + x.cents, 0) || 1;
   const of = percentOf ?? total;
@@ -62,13 +64,14 @@ export function Donut({ slices, centerLabel, centerCents, percentOf }: Props) {
       </div>
       <div className="legend">
         {slices.map((s) => (
-          <button key={s.key} className={`legend-row ${picked === s.key ? 'picked' : ''}`} onClick={() => setPicked(picked === s.key ? null : s.key)}>
+          <button key={s.key} className={`legend-row ${picked === s.key ? 'picked' : ''}`} onClick={() => (onOpen ? onOpen(s.key) : setPicked(picked === s.key ? null : s.key))}>
             <span className="swatch" style={{ background: s.color }} />
             <span className="grow">{s.label}</span>
             <span className="num">{formatMoney(s.cents)}</span>
             <span className="num muted" style={{ width: 40, textAlign: 'right' }}>
               {Math.round((s.cents / of) * 100)}%
             </span>
+            {onOpen && <span className="muted">›</span>}
           </button>
         ))}
       </div>

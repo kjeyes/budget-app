@@ -3,10 +3,11 @@ import { classify } from '../../shared/rules';
 import type { Transaction } from '../../shared/types';
 
 /*
- * Each category keeps the same color everywhere (donut, cards, list icons).
- * Your 6 biggest categories (by all-time spending) get the 6 chart colors; the rest share a soft gray.
+ * Bills, Needs and Wants always have the same colors (lavender, sky, pink).
+ * Your own categories get the other soft colors, biggest spending first; the rest share a soft gray.
  */
-const SLOTS = 6;
+const FIXED: Record<string, number> = { bills: 2, card_payment: 2, needs: 4, wants: 5 };
+const FREE_SLOTS = [1, 3, 6];
 
 export type CategoryColors = (category: string) => { color: string; tint: string };
 
@@ -14,12 +15,14 @@ export function makeCategoryColors(transactions: Transaction[]): CategoryColors 
   const totals = new Map<string, number>();
   for (const t of transactions) {
     const c = classify(t);
-    if (c.kind === 'spending' && c.cents > 0) totals.set(c.category, (totals.get(c.category) ?? 0) + c.cents);
+    if (c.kind === 'spending' && c.cents > 0 && !(c.category in FIXED)) totals.set(c.category, (totals.get(c.category) ?? 0) + c.cents);
   }
   const ranked = [...totals.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
   return (category: string) => {
+    const fixed = FIXED[category];
+    if (fixed) return { color: `var(--c${fixed})`, tint: `var(--t${fixed})` };
     const i = ranked.indexOf(category);
-    if (i >= 0 && i < SLOTS) return { color: `var(--c${i + 1})`, tint: `var(--t${i + 1})` };
+    if (i >= 0 && i < FREE_SLOTS.length) return { color: `var(--c${FREE_SLOTS[i]})`, tint: `var(--t${FREE_SLOTS[i]})` };
     return { color: 'var(--c-other)', tint: 'var(--t-other)' };
   };
 }
@@ -43,12 +46,33 @@ const ICONS: Record<string, ReactElement> = {
   income: <>{P('M12 19V6')}{P('M6.5 11.5L12 6l5.5 5.5')}</>,
   transfers: <>{P('M5 9h13l-3-3')}{P('M19 15H6l3 3')}</>,
 };
+ICONS.bills = <>{P('M6 3.5h12v17l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4-2 1.4z')}{P('M9 8h6M9 11.5h6M9 15h4')}</>;
+ICONS.card_payment = ICONS.financial;
+ICONS.needs = <>{P('M12 3.5l7 3v5c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9v-5l7-3z')}</>;
+ICONS.wants = <>{P('M12 4l1.8 4.6L18.5 10l-4.7 1.4L12 16l-1.8-4.6L5.5 10l4.7-1.4L12 4z')}{P('M18 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z')}</>;
+
+/** Your own categories: pick an icon from the name. */
+const KEYWORD_ICONS: [RegExp, string][] = [
+  [/coffee|treat|eat|food|drink|deliver|lunch|dinner/, 'dining_drinks'],
+  [/grocer/, 'groceries'],
+  [/shop|cloth|beauty|hair|nail/, 'shopping'],
+  [/medic|health|pharm|doctor|dental/, 'health_wellness'],
+  [/gas|car|ride|uber|lyft|transport/, 'transportation'],
+  [/people|send|friend|family/, 'sent_to_people'],
+  [/fun|entertain|game|movie|concert/, 'entertainment'],
+  [/travel|trip|hotel|vacation/, 'travel'],
+  [/school|class|book|educat/, 'education'],
+  [/home|rent|house/, 'housing'],
+  [/gift|donat|church/, 'gifts_donations'],
+  [/subscri|stream|app/, 'services'],
+];
+
 const FALLBACK = <>{P('M12 12m-7 0a7 7 0 1 0 14 0a7 7 0 1 0-14 0')}{P('M9 12h.01M12 12h.01M15 12h.01')}</>;
 
 export function CategoryIcon({ category }: { category: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {ICONS[category] ?? FALLBACK}
+      {ICONS[category] ?? ICONS[KEYWORD_ICONS.find(([re]) => re.test(category))?.[1] ?? ''] ?? FALLBACK}
     </svg>
   );
 }

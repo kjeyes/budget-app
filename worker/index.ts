@@ -6,7 +6,7 @@
  */
 import { parseTransactionsCsv } from '../shared/csv';
 import { merchantKey } from '../shared/categorize';
-import { configureCategories, SPECIAL_CATEGORIES, type CategoryDef } from '../shared/categories';
+import { BASE_GROUPS, configureCategories, SPECIAL_CATEGORIES, type CategoryDef } from '../shared/categories';
 import { computeInsight } from '../shared/insights';
 import { daysBetween, payPeriods, periodLabel } from '../shared/payperiod';
 import { categoryLabel, classify } from '../shared/rules';
@@ -132,6 +132,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
         plan: JSON.parse((await getSetting(db, 'budget_plan')) ?? 'null'),
         billOverrides: JSON.parse((await getSetting(db, 'bill_overrides')) ?? '{}'),
         categories: JSON.parse((await getSetting(db, 'categories')) ?? 'null'),
+        dismissedSuggestions: JSON.parse((await getSetting(db, 'dismissed_suggestions')) ?? '[]'),
         timeZone: await timeZoneOf(db),
       });
 
@@ -189,7 +190,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
         throw new HttpError(400, 'Pick a different category to move these purchases to.');
       }
       const list = cleanCategories(body.categories).filter((c) => c.key !== from);
-      if (!list.some((c) => c.key === to) && !SPECIAL_CATEGORIES.has(to)) throw new HttpError(400, 'That category doesn’t exist.');
+      if (!list.some((c) => c.key === to) && !SPECIAL_CATEGORIES.has(to) && !BASE_GROUPS.includes(to)) throw new HttpError(400, 'That category doesn’t exist.');
 
       const txs = await allTransactions(db);
       const moving = txs.filter((t) => t.category === from || (classify(t).kind === 'spending' && classify(t).category === from));
@@ -211,6 +212,28 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       }
       await setSetting(db, 'categories', JSON.stringify(list));
       return json({ ok: true, moved: moving.length });
+    }
+
+    case 'POST /api/suggestions/accept': {
+      // Make (or reuse) one of your categories and put these merchants in it, now and in future
+      const body = await readJson<{ key?: string; name?: string; kind?: string; merchants?: string[] }>(request);
+      const key = body.key ?? '';
+      const name = (body.name ?? '').trim().slice(0, 40);
+      if (!/^[a-z_]{2,40}$/.test(key) || !name || SPECIAL_CATEGORIES.has(key)) throw new HttpError(400, 'Invalid category.');
+      const list = cleanCategories(JSON.parse((await getSetting(db, 'categories')) ?? '[]'));
+      if (!list.some((c) => c.key === key)) list.push({ key, name, kind: body.kind === 'need' ? 'need' : 'want', sub: true });
+      await setSetting(db, 'categories', JSON.stringify(list));
+      await loadCategories(db);
+      for (const m of (body.merchants ?? []).slice(0, 50)) await saveCategoryRule(db, String(m), key);
+      return json({ ok: true });
+    }
+
+    case 'POST /api/suggestions/dismiss': {
+      const { id } = await readJson<{ id?: string }>(request);
+      const list = JSON.parse((await getSetting(db, 'dismissed_suggestions')) ?? '[]') as string[];
+      if (id && /^[a-z_]{2,40}$/.test(id) && !list.includes(id)) list.push(id);
+      await setSetting(db, 'dismissed_suggestions', JSON.stringify(list));
+      return json({ ok: true });
     }
 
     case 'POST /api/bill': {
@@ -428,7 +451,7 @@ function cleanCategories(input: unknown): CategoryDef[] {
     const name = typeof c?.name === 'string' ? c.name.trim().slice(0, 40) : '';
     if (!/^[a-z_]{2,40}$/.test(key) || !name || seen.has(key) || SPECIAL_CATEGORIES.has(key)) continue;
     seen.add(key);
-    out.push({ key, name, kind: c.kind === 'need' ? 'need' : 'want' });
+    out.push({ key, name, kind: c.kind === 'need' ? 'need' : 'want', ...(c.sub === true ? { sub: true } : c.sub === false ? { sub: false } : {}) });
   }
   return out;
 }

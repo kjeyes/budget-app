@@ -317,3 +317,10 @@ select.input { appearance: auto; }
 /* Never let a long merchant name make the page wider than the phone */
 html, body { overflow-x: hidden; }
 .merchant, .row .grow, .nudge span, .env-name { overflow-wrap: anywhere; }
+/* Bills checklist */
+.bill-row { gap: 10px; }
+.bill-check { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--track); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: #fff; }
+.bill-row.paid .bill-check { background: var(--c1); border-color: var(--c1); }
+.bill-row.late .bill-check { background: var(--c5); border-color: var(--c5); }
+.bill-row.paid .grow > div:first-child { color: var(--muted); }
+.suggestion { background: var(--accent-soft); }

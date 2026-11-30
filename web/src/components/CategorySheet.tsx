@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { categoryDefs } from '../../../shared/categories';
+import { subcategories } from '../../../shared/categories';
 import { categoryKey, categoryLabel } from '../../../shared/rules';
 import type { Transaction } from '../../../shared/types';
+import { api } from '../api';
 
 /** What's being changed: one purchase (has an id) or a whole merchant. */
 export type SheetTarget = {
@@ -22,12 +23,14 @@ type Props = {
   onClose: () => void;
 };
 
-/** Every category to offer: the standard ones plus any you've used or made, A–Z. */
-export function allCategories(transactions: Transaction[]): string[] {
-  return [...categoryDefs(transactions.map((t) => t.category)).map((d) => d.key), 'transfers'].sort((a, b) =>
-    categoryLabel(a).localeCompare(categoryLabel(b))
-  );
+/** What you can pick: Need or Want (no category), your own categories, or "not counted". */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export function allCategories(_transactions?: Transaction[]): string[] {
+  return ['needs', 'wants', ...subcategories().map((d) => d.key), 'transfers'];
 }
+
+const OPTION_LABEL: Record<string, string> = { needs: 'Need — no category', wants: 'Want — no category', transfers: 'Not counted (transfer)' };
+const optionLabel = (c: string) => OPTION_LABEL[c] ?? categoryLabel(c);
 
 /** Slides up to change a category (for one purchase or every purchase from a merchant). */
 export function CategorySheet({ target, categories, onPick, onBill, onClose }: Props) {
@@ -44,7 +47,7 @@ export function CategorySheet({ target, categories, onPick, onBill, onClose }: P
 
   if (!target) return null;
   const q = search.trim().toLowerCase();
-  const shown = q ? categories.filter((c) => categoryLabel(c).toLowerCase().includes(q)) : categories;
+  const shown = q ? categories.filter((c) => optionLabel(c).toLowerCase().includes(q)) : categories;
   const newKey = categoryKey(search);
   const canCreate = newKey.length >= 2 && !categories.includes(newKey);
   const forAll = !target.id || applyToAll;
@@ -92,23 +95,32 @@ export function CategorySheet({ target, categories, onPick, onBill, onClose }: P
 
         <input
           className="input"
-          placeholder="Search or type a new category"
+          placeholder="Search, or type a name for a new category"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           style={{ marginBottom: 10 }}
           aria-label="Search categories"
         />
         <div className="option-list">
-          {canCreate && (
-            <button className="option" onClick={() => onPick(newKey, forAll)}>
-              <span>
-                <strong>+ New category:</strong> {categoryLabel(newKey)}
-              </span>
-            </button>
-          )}
+          {canCreate &&
+            (['want', 'need'] as const).map((kind) => (
+              <button
+                key={kind}
+                className="option"
+                onClick={async () => {
+                  // Make the new category (inside Needs or Wants), then use it
+                  await api.acceptSuggestion({ key: newKey, name: search.trim(), kind, merchants: [] });
+                  onPick(newKey, forAll);
+                }}
+              >
+                <span>
+                  <strong>+ New {kind === 'need' ? 'Need' : 'Want'} category:</strong> {search.trim()}
+                </span>
+              </button>
+            ))}
           {shown.map((c) => (
             <button key={c} className="option" onClick={() => onPick(c, forAll)} aria-pressed={c === target.current}>
-              <span>{categoryLabel(c)}</span>
+              <span>{optionLabel(c)}</span>
               {c === target.current && <span className="check">✓</span>}
             </button>
           ))}

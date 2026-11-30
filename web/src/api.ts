@@ -40,6 +40,8 @@ export type AppData = {
   billOverrides: Record<string, boolean>;
   /** Your custom category list (null = defaults). */
   categories: CategoryDef[] | null;
+  /** Category suggestions you said "No thanks" to. */
+  dismissedSuggestions: string[];
   timeZone: string;
 };
 export type BankInfo = {
@@ -71,6 +73,8 @@ export const api = {
     call('POST', '/api/category', { id: tx.id, merchant: tx.merchant, category, applyToAll }),
   setBill: (merchant: string, isBill: boolean | null) => call('POST', '/api/bill', { merchant, isBill }),
   saveCategories: (categories: CategoryDef[]) => call('PUT', '/api/categories', { categories }),
+  acceptSuggestion: (s: { key: string; name: string; kind: 'need' | 'want'; merchants: string[] }) => call('POST', '/api/suggestions/accept', s),
+  dismissSuggestion: (id: string) => call('POST', '/api/suggestions/dismiss', { id }),
   deleteCategory: (key: string, moveTo: string, categories: CategoryDef[]) =>
     call<{ moved: number }>('POST', '/api/categories/delete', { key, moveTo, categories }),
   saveBudgets: (budgets: Record<string, number>, plan: SavedPlan | null) => call('PUT', '/api/budgets', { budgets, plan }),

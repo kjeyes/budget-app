@@ -54,7 +54,13 @@ const median = (xs: number[]) => {
 };
 
 /** Typical spending per day, per category (bills left out — they're handled separately). */
-export function usualPerDay(transactions: Transaction[], past: { start: string; end: string }[], billKeys: Set<string>) {
+export function usualPerDay(
+  transactions: Transaction[],
+  past: { start: string; end: string }[],
+  billKeys: Set<string>,
+  /** How to group purchases (default: by category). */
+  keyOf: (t: Transaction) => string | null = (t) => (classify(t).kind === 'spending' ? classify(t).category : null)
+) {
   const perCat = new Map<string, number[]>();
   const totals: number[] = [];
   for (const p of past) {
@@ -63,9 +69,10 @@ export function usualPerDay(transactions: Transaction[], past: { start: string; 
     let total = 0;
     for (const t of transactions) {
       if (t.date < p.start || t.date > p.end || billKeys.has(merchantKey(t.merchant))) continue;
+      const key = keyOf(t);
+      if (!key) continue;
       const c = classify(t);
-      if (c.kind !== 'spending') continue;
-      sums.set(c.category, (sums.get(c.category) ?? 0) + c.cents);
+      sums.set(key, (sums.get(key) ?? 0) + c.cents);
       total += c.cents;
     }
     totals.push(total / days);
@@ -94,7 +101,10 @@ export function computeInsight(opts: {
   billOverrides?: BillOverrides;
   /** Whether the period is a pay period (changes the wording). */
   payPeriod: boolean;
+  /** How to group purchases (default: by category). */
+  keyOf?: (t: Transaction) => string | null;
 }): Insight {
+  const keyOf = opts.keyOf ?? ((t: Transaction) => (classify(t).kind === 'spending' ? classify(t).category : null));
   const { transactions, start, end, today } = opts;
   const upTo = today < end ? today : end;
   const inRange = transactions.filter((t) => t.date >= start && t.date <= upTo);
@@ -115,8 +125,9 @@ export function computeInsight(opts: {
     if (c.kind === 'income') inCents += c.cents;
     if (c.kind === 'spending') {
       spentCents += c.cents;
-      spentBy.set(c.category, (spentBy.get(c.category) ?? 0) + c.cents);
-      if (!billKeys.has(merchantKey(t.merchant))) flexBy.set(c.category, (flexBy.get(c.category) ?? 0) + c.cents);
+      const key = keyOf(t) ?? c.category;
+      spentBy.set(key, (spentBy.get(key) ?? 0) + c.cents);
+      if (!billKeys.has(merchantKey(t.merchant))) flexBy.set(key, (flexBy.get(key) ?? 0) + c.cents);
     }
     if (/earnin|payactiv/i.test(t.merchant) && t.amountCents > 0 && c.kind === 'transfer') {
       nudges.push({ tone: 'alert', text: `You took a ${dollars(t.amountCents)} ${t.merchant} advance on ${short(t.date)} — it comes out of your next paycheck.` });
@@ -145,7 +156,7 @@ export function computeInsight(opts: {
   const periods = payPeriods(transactions, today).filter((p) => p.end < start);
   const past: { start: string; end: string }[] = periods.length >= 2 ? periods.slice(-6) : [{ start: addDays(start, -60), end: addDays(start, -1) }];
   const learned = transactions.some((t) => t.date < start);
-  const usual = usualPerDay(transactions, past, billKeys);
+  const usual = usualPerDay(transactions, past, billKeys, keyOf);
 
   const totalDays = daysBetween(start, end) + 1;
   const elapsed = Math.min(totalDays, daysBetween(start, upTo) + 1);

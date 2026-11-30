@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { categoryLabel } from '../../../shared/rules';
 import { currentMonthKey, formatMoney, monthLabel, shiftMonth } from '../../../shared/summary';
-import { averageSpending, compareCategories, monthlyTotals } from '../../../shared/trends';
+import { averageSpending, compareCategories, monthlyTotals, type MonthTotals } from '../../../shared/trends';
+import { bucketLabel, bucketTotals, makeBucketer } from '../../../shared/buckets';
 import type { AppData } from '../api';
 import { MoneyInOut } from '../components/MoneyInOut';
 import { MonthlyBars } from '../components/MonthlyBars';
@@ -20,6 +21,12 @@ export function TrendsPage({ data }: { data: AppData }) {
   const selected = totals.find((t) => t.month === month);
   const previous = totals.find((t) => t.month === shiftMonth(month, -1));
   const inProgress = month === thisMonth;
+  // Compare by Bills / Needs / Wants / your categories (not the bank's long list)
+  const bucketer = useMemo(() => makeBucketer(data.transactions, data.billOverrides), [data.transactions, data.billOverrides, data.categories]);
+  const withBuckets = (m?: MonthTotals) =>
+    m && { ...m, byCategory: bucketTotals(data.transactions.filter((t) => t.date.startsWith(m.month)), bucketer) };
+  const changes = compareCategories(withBuckets(selected), withBuckets(previous));
+  const nameOf = (k: string) => (k === 'needs' ? 'Needs — no category' : k === 'wants' ? 'Wants — no category' : bucketLabel(k));
   const name = monthLabel(month).split(' ')[0];
   const prevName = monthLabel(shiftMonth(month, -1)).split(' ')[0];
 
@@ -74,12 +81,12 @@ export function TrendsPage({ data }: { data: AppData }) {
               {name} vs. {prevName}
             </h2>
             {!previous && <div className="muted">No data for {prevName} to compare with.</div>}
-            {compareCategories(selected, previous)
+            {changes
               .slice(0, showAllChanges ? undefined : 6)
               .map((c) => (
               <div key={c.category} className="row">
                 <div className="grow">
-                  <div>{categoryLabel(c.category)}</div>
+                  <div>{nameOf(c.category)}</div>
                   {previous && <div className="muted num">was {formatMoney(c.lastCents)}</div>}
                 </div>
                 <div style={{ textAlign: 'right' }}>
@@ -92,9 +99,9 @@ export function TrendsPage({ data }: { data: AppData }) {
                 </div>
               </div>
             ))}
-            {compareCategories(selected, previous).length > 6 && (
+            {changes.length > 6 && (
               <button className="link-btn" onClick={() => setShowAllChanges(!showAllChanges)}>
-                {showAllChanges ? 'Show fewer' : `Show all ${compareCategories(selected, previous).length}`}
+                {showAllChanges ? 'Show fewer' : `Show all ${changes.length}`}
               </button>
             )}
           </section>
