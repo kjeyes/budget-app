@@ -1,4 +1,5 @@
 import type { BankAccount, Transaction } from '../../shared/types';
+export type { BankAccount };
 
 /** Thrown when the server says you're not logged in. */
 export class NotLoggedIn extends Error {}
@@ -24,7 +25,18 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return data as T;
 }
 
-export type AppData = { transactions: Transaction[]; budgets: Record<string, number>; timeZone: string };
+export type SavedPlan = {
+  id: 'fifty' | 'ahead' | 'balanced' | 'custom';
+  focus: 'savings' | 'debt';
+  savingsCents: number;
+  debtPaymentCents: number;
+};
+export type AppData = {
+  transactions: Transaction[];
+  budgets: Record<string, number>;
+  plan: SavedPlan | null;
+  timeZone: string;
+};
 export type BankInfo = {
   connected: boolean;
   lastSyncAt: string | null;
@@ -52,7 +64,7 @@ export const api = {
   importCsv: (csv: string) => call<ImportResult>('POST', '/api/import', { csv }),
   setCategory: (tx: Transaction, category: string, applyToAll: boolean) =>
     call('POST', '/api/category', { id: tx.id, merchant: tx.merchant, category, applyToAll }),
-  saveBudgets: (budgets: Record<string, number>) => call('PUT', '/api/budgets', { budgets }),
+  saveBudgets: (budgets: Record<string, number>, plan: SavedPlan | null) => call('PUT', '/api/budgets', { budgets, plan }),
   bank: () => call<BankInfo>('GET', '/api/bank'),
   connectBank: (setupToken: string) => call<{ added: number; warnings: string[] }>('POST', '/api/bank/connect', { setupToken }),
   syncBank: () => call<{ added: number; warnings: string[] }>('POST', '/api/bank/sync', {}),

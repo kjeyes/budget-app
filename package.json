@@ -9,7 +9,7 @@
     "db:migrate:local": "wrangler d1 migrations apply budget --local",
     "deploy": "npm run build && wrangler d1 migrations apply budget --remote && wrangler deploy",
     "typecheck": "npm run build && tsc -p tsconfig.json --noEmit && tsc -p worker/tsconfig.json --noEmit",
-    "test": "tsx scripts/test-simplefin.ts && tsx scripts/test-budget.ts"
+    "test": "tsx scripts/test-simplefin.ts && tsx scripts/test-budget.ts && tsx scripts/test-plans.ts"
   },
   "dependencies": {
     "papaparse": "^5.7.1",

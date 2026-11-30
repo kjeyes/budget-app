@@ -1,0 +1,233 @@
+/*
+ * Budget plans: find your bills, then build a budget three ways.
+ *
+ *  - 50/30/20  : 50% needs, 30% wants, 20% savings & debt
+ *  - Get ahead : 30%+ to one goal (savings OR debt payoff); wants capped at 20% of income
+ *  - Balanced  : based on your spending; sets aside 10% (split savings/debt), keeps as much fun money as possible
+ *
+ * Bills are always fully budgeted. Only the flexible part of each category is adjusted.
+ */
+import type { Budget } from './budget';
+import { merchantKey } from './categorize';
+import { classify } from './rules';
+import type { Transaction } from './types';
+
+/** Essentials. Everything else counts as a "want". */
+export const NEEDS_CATEGORIES = new Set([
+  'groceries',
+  'health_wellness',
+  'housing',
+  'utilities',
+  'transportation',
+  'financial',
+  'education',
+]);
+
+/** Categories where a repeating charge is just a habit, not a bill (coffee, lunch…). */
+const NOT_BILL_CATEGORIES = new Set(['dining_drinks', 'groceries', 'shopping', 'sent_to_people', 'gifts_donations', 'other', 'travel']);
+
+export type Bill = { merchant: string; category: string; monthlyCents: number; months: number };
+
+/**
+ * Bills = charges from the same merchant for about the same amount, month after month:
+ * within 3% in at least 2 months, or within 10% in 3+ months (insurance varies a little).
+ * Small charges under $3 are ignored.
+ */
+export function findBills(transactions: Transaction[]): Bill[] {
+  const groups = new Map<string, { merchant: string; category: string; charges: { month: string; cents: number }[] }>();
+  for (const tx of transactions) {
+    const c = classify(tx);
+    if (c.kind !== 'spending' || c.cents < 300 || NOT_BILL_CATEGORIES.has(c.category)) continue;
+    const key = merchantKey(tx.merchant);
+    const g = groups.get(key) ?? { merchant: tx.merchant, category: c.category, charges: [] };
+    g.charges.push({ month: tx.date.slice(0, 7), cents: c.cents });
+    groups.set(key, g);
+  }
+
+  const bills: Bill[] = [];
+  for (const g of groups.values()) {
+    // Cluster charges of about the same amount (e.g. Apple $9.99 and Apple $37.30 are separate bills).
+    const sorted = [...g.charges].sort((a, b) => a.cents - b.cents);
+    const clusters: { month: string; cents: number }[][] = [];
+    for (const ch of sorted) {
+      const last = clusters[clusters.length - 1];
+      if (last && ch.cents <= last[0].cents * 1.1) last.push(ch);
+      else clusters.push([ch]);
+    }
+    for (const cl of clusters) {
+      const months = new Set(cl.map((c) => c.month));
+      const amounts = cl.map((c) => c.cents).sort((a, b) => a - b);
+      const spread = amounts[amounts.length - 1] / amounts[0];
+      const isBill = (months.size >= 2 && spread <= 1.03) || (months.size >= 3 && spread <= 1.1);
+      if (!isBill) continue;
+      const median = amounts[Math.floor(amounts.length / 2)];
+      // Charged every month, sometimes more than once? Count only the regular monthly charges.
+      const perMonth = Math.max(1, Math.floor(cl.length / months.size));
+      bills.push({ merchant: g.merchant, category: g.category, monthlyCents: median * perMonth, months: months.size });
+    }
+  }
+  return bills.sort((a, b) => b.monthlyCents - a.monthlyCents);
+}
+
+export type OneOff = { merchant: string; category: string; cents: number; date: string };
+
+/**
+ * Average monthly spending per category over `months`, leaving out one-time costs:
+ * a charge of $150+ from a merchant seen in only one of those months (e.g. a $750 fee).
+ */
+export function typicalAverages(
+  transactions: Transaction[],
+  months: string[],
+  bills: Bill[]
+): { averages: Record<string, number>; oneOffs: OneOff[] } {
+  const used = new Set(months);
+  const inRange = transactions.filter((t) => used.has(t.date.slice(0, 7)));
+  const monthsByMerchant = new Map<string, Set<string>>();
+  for (const t of inRange) {
+    const k = merchantKey(t.merchant);
+    const set = monthsByMerchant.get(k) ?? new Set<string>();
+    set.add(t.date.slice(0, 7));
+    monthsByMerchant.set(k, set);
+  }
+  const billKeys = new Set(bills.map((b) => merchantKey(b.merchant)));
+
+  const totals: Record<string, number> = {};
+  const oneOffs: OneOff[] = [];
+  for (const t of inRange) {
+    const c = classify(t);
+    if (c.kind !== 'spending') continue;
+    const k = merchantKey(t.merchant);
+    if (c.cents >= 15000 && (monthsByMerchant.get(k)?.size ?? 0) === 1 && !billKeys.has(k)) {
+      oneOffs.push({ merchant: t.merchant, category: c.category, cents: c.cents, date: t.date });
+      continue;
+    }
+    totals[c.category] = (totals[c.category] ?? 0) + c.cents;
+  }
+  const n = Math.max(1, months.length);
+  const averages = Object.fromEntries(
+    Object.entries(totals)
+      .map(([cat, cents]) => [cat, Math.round(cents / n)] as const)
+      .filter(([, cents]) => cents > 0)
+  );
+  return { averages, oneOffs: oneOffs.sort((a, b) => b.cents - a.cents) };
+}
+
+export type PlanId = 'fifty' | 'ahead' | 'balanced';
+export type GoalFocus = 'savings' | 'debt';
+
+export type PlanInput = {
+  /** Average monthly income, in cents. */
+  incomeCents: number;
+  /** Average monthly spending per category, in cents. */
+  averages: Record<string, number>;
+  bills: Bill[];
+  /** Total owed on credit cards, in cents (0 if none). */
+  debtCents: number;
+};
+
+export type Plan = {
+  id: PlanId;
+  budget: Budget;
+  needsCents: number;
+  wantsCents: number;
+  savingsCents: number;
+  debtPaymentCents: number;
+  /** Months to pay off the debt at this pace (null if no debt or no payment). */
+  payoffMonths: number | null;
+  /** False if bills and essentials alone are more than what comes in. */
+  fits: boolean;
+};
+
+const round5Down = (c: number) => Math.max(0, Math.floor(c / 500) * 500);
+const round5Up = (c: number) => Math.ceil(c / 500) * 500;
+
+/**
+ * Budgets for a group of categories that together should be at most `target`.
+ * Each category keeps at least its bills; the rest of each is cut by the same percentage.
+ * If the group already fits, each category gets its average (rounded up to $5).
+ */
+function fitGroup(cats: string[], input: PlanInput, target: number): Budget {
+  const billFloor = (cat: string) =>
+    round5Up(input.bills.filter((b) => b.category === cat).reduce((s, b) => s + b.monthlyCents, 0));
+  const avg = (cat: string) => Math.max(input.averages[cat] ?? 0, billFloor(cat));
+  const total = cats.reduce((s, c) => s + round5Up(avg(c)), 0);
+  if (total <= target) return Object.fromEntries(cats.map((c) => [c, round5Up(avg(c))]));
+
+  const floors = cats.reduce((s, c) => s + billFloor(c), 0);
+  const flexible = cats.reduce((s, c) => s + (avg(c) - billFloor(c)), 0);
+  const factor = flexible > 0 ? Math.max(0, Math.min(1, (target - floors) / flexible)) : 0;
+  return Object.fromEntries(cats.map((c) => [c, billFloor(c) + round5Down((avg(c) - billFloor(c)) * factor)]));
+}
+
+const sum = (b: Budget) => Object.values(b).reduce((s, c) => s + c, 0);
+
+export function buildPlan(id: PlanId, input: PlanInput, focus: GoalFocus = 'debt'): Plan {
+  const income = input.incomeCents;
+  const cats = Object.keys(input.averages);
+  for (const b of input.bills) if (!cats.includes(b.category)) cats.push(b.category);
+  const needCats = cats.filter((c) => NEEDS_CATEGORIES.has(c));
+  const wantCats = cats.filter((c) => !NEEDS_CATEGORIES.has(c));
+  const hasDebt = input.debtCents > 0;
+
+  let needs: Budget;
+  let wants: Budget;
+  let setAsideTarget: number;
+
+  if (id === 'fifty') {
+    needs = fitGroup(needCats, input, Math.round(income * 0.5));
+    // Needs above 50% (bills) come out of the wants share, so the 20% stays protected.
+    const wantsRoom = Math.max(0, Math.round(income * 0.8) - sum(needs));
+    wants = fitGroup(wantCats, input, Math.min(Math.round(income * 0.3), wantsRoom));
+    setAsideTarget = Math.round(income * 0.2);
+  } else if (id === 'ahead') {
+    // At least 30% to the goal. Essentials trimmed a little (10% of their flexible part),
+    // wants capped at 20% of income; everything left over goes to the goal too.
+    setAsideTarget = Math.round(income * 0.3);
+    const needsAvg = needCats.reduce((s, c) => s + (input.averages[c] ?? 0), 0);
+    needs = fitGroup(needCats, input, Math.min(needsAvg * 0.9, income - setAsideTarget));
+    wants = fitGroup(wantCats, input, Math.max(0, Math.min(Math.round(income * 0.2), income - setAsideTarget - sum(needs))));
+  } else {
+    setAsideTarget = Math.round(income * 0.1);
+    needs = fitGroup(needCats, input, Number.MAX_SAFE_INTEGER); // keep essentials as they are
+    wants = fitGroup(wantCats, input, Math.max(0, income - setAsideTarget - sum(needs)));
+  }
+
+  const budget = { ...needs, ...wants };
+  const setAside = Math.max(0, income - sum(budget));
+  let debtPayment = 0;
+  if (hasDebt) {
+    const share = id === 'ahead' ? (focus === 'debt' ? 1 : 0) : 0.5;
+    debtPayment = Math.min(input.debtCents, round5Down(setAside * share));
+  }
+  const savings = setAside - debtPayment;
+
+  return {
+    id,
+    budget,
+    needsCents: sum(needs),
+    wantsCents: sum(wants),
+    savingsCents: savings,
+    debtPaymentCents: debtPayment,
+    payoffMonths: hasDebt && debtPayment > 0 ? Math.ceil(input.debtCents / debtPayment) : null,
+    fits: sum(budget) <= income && setAside >= Math.min(setAsideTarget, income) * 0.5,
+  };
+}
+
+/** Money-related habits worth calling out (cash advances, buy-now-pay-later, card interest). */
+export function findDebtSignals(transactions: Transaction[], months: string[]): { apps: string[]; interestPerMonthCents: number } {
+  const used = new Set(months);
+  const apps = new Set<string>();
+  let interest = 0;
+  for (const tx of transactions) {
+    if (!used.has(tx.date.slice(0, 7))) continue;
+    const m = tx.merchant;
+    if (/earnin/i.test(m)) apps.add('Earnin');
+    if (/payactiv/i.test(m)) apps.add('Payactiv');
+    if (/afterpay/i.test(m)) apps.add('AfterPay');
+    if (/pay in 4|pay-in-4/i.test(m)) apps.add('Pay in 4');
+    if (/klarna/i.test(m)) apps.add('Klarna');
+    if (/affirm/i.test(m)) apps.add('Affirm');
+    if (/interest charge/i.test(m) && tx.amountCents < 0) interest += -tx.amountCents;
+  }
+  return { apps: [...apps], interestPerMonthCents: months.length ? Math.round(interest / months.length) : 0 };
+}

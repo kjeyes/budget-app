@@ -124,6 +124,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       return json({
         transactions: await allTransactions(db),
         budgets: await getBudgets(db),
+        plan: JSON.parse((await getSetting(db, 'budget_plan')) ?? 'null'),
         timeZone: await timeZoneOf(db),
       });
 
@@ -166,13 +167,14 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     }
 
     case 'PUT /api/budgets': {
-      const { budgets } = await readJson<{ budgets?: Record<string, number> }>(request);
+      const { budgets, plan } = await readJson<{ budgets?: Record<string, number>; plan?: unknown }>(request);
       if (!budgets || typeof budgets !== 'object') throw new HttpError(400, 'Invalid budget.');
       const clean: Record<string, number> = {};
       for (const [cat, cents] of Object.entries(budgets)) {
         if (/^[a-z_]{2,40}$/.test(cat) && Number.isInteger(cents) && cents >= 0 && cents < 100_000_000) clean[cat] = cents;
       }
       await saveBudgets(db, clean);
+      await setSetting(db, 'budget_plan', cleanPlan(plan));
       return json({ ok: true });
     }
 
@@ -338,6 +340,21 @@ async function saveTimeZone(db: D1Database, timeZone: string | undefined): Promi
 }
 
 /* ---------- helpers ---------- */
+
+/** The plan you picked (shown on This Month). Only known fields are kept. */
+function cleanPlan(plan: unknown): string | null {
+  if (!plan || typeof plan !== 'object') return null;
+  const p = plan as Record<string, unknown>;
+  const id = ['fifty', 'ahead', 'balanced', 'custom'].includes(p.id as string) ? p.id : null;
+  if (!id) return null;
+  const cents = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) < 100_000_000 ? v : 0);
+  return JSON.stringify({
+    id,
+    focus: p.focus === 'savings' ? 'savings' : 'debt',
+    savingsCents: cents(p.savingsCents),
+    debtPaymentCents: cents(p.debtPaymentCents),
+  });
+}
 
 async function readJson<T>(request: Request): Promise<T> {
   try {

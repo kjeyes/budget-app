@@ -8,6 +8,8 @@ import { CategorySheet } from '../components/CategorySheet';
 import { MonthSwitcher } from '../components/MonthSwitcher';
 import { TransactionList } from '../components/TransactionList';
 
+const PLAN_NAMES = { balanced: 'Balanced', fifty: '50/30/20', ahead: 'Get ahead', custom: 'Custom' } as const;
+
 export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => Promise<void> }) {
   const thisMonth = currentMonthKey();
   const [month, setMonth] = useState(thisMonth);
@@ -85,6 +87,18 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
                     {left >= 0 ? `${formatMoney(left)} left` : `${formatMoney(-left)} over`}
                   </strong>
                 </div>
+                {data.plan && (data.plan.savingsCents > 0 || data.plan.debtPaymentCents > 0) && (
+                  <div className="muted mt">
+                    {PLAN_NAMES[data.plan.id]} plan · set aside{' '}
+                    {[
+                      data.plan.savingsCents > 0 ? `${formatMoney(data.plan.savingsCents)} for savings` : '',
+                      data.plan.debtPaymentCents > 0 ? `${formatMoney(data.plan.debtPaymentCents)} for debt` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' and ')}{' '}
+                    this month
+                  </div>
+                )}
                 {month === thisMonth && left > 0 && (
                   <div className="muted mt">
                     {Math.round(pace * 100)}% of the month is gone and you've used{' '}
