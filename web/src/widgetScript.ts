@@ -11,10 +11,20 @@ const TOKEN = ${JSON.stringify(token)};
 
 const fm = FileManager.local();
 const CACHE = fm.joinPath(fm.documentsDirectory(), "budget-widget-cache.json");
-const BLUE = new Color("#257DE0"), RED = new Color("#E5484D"), GREEN = new Color("#2E9E5B"), ORANGE = new Color("#E8890C");
-const TEXT = Color.dynamic(new Color("#111827"), new Color("#F3F4F6"));
-const MUTED = Color.dynamic(new Color("#6B7280"), new Color("#9CA3AF"));
-const BG = Color.dynamic(new Color("#FFFFFF"), new Color("#1C1D21"));
+// Soft pastel colors to match the website
+const BLUE = new Color("#8E7CE0"), RED = new Color("#C45A7F"), GREEN = new Color("#2F9C7C"), ORANGE = new Color("#D9814A");
+const TEXT = Color.dynamic(new Color("#2F2A4A"), new Color("#EFEDF8"));
+const MUTED = Color.dynamic(new Color("#847F9E"), new Color("#A6A1C0"));
+function background() {
+  const g = new LinearGradient();
+  g.colors = [
+    Color.dynamic(new Color("#ECE5FB"), new Color("#1F1B31")),
+    Color.dynamic(new Color("#E2F0FB"), new Color("#18202E")),
+    Color.dynamic(new Color("#FBE5EF"), new Color("#2A1D2B")),
+  ];
+  g.locations = [0, 0.5, 1];
+  return g;
+}
 
 function money(cents) {
   return (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
@@ -45,7 +55,7 @@ function bar(fraction, color, width, height) {
   const track = new Path();
   track.addRoundedRect(new Rect(0, 0, width, height), height / 2, height / 2);
   ctx.addPath(track);
-  ctx.setFillColor(new Color("#8E8E93", 0.3));
+  ctx.setFillColor(new Color("#8E7CE0", 0.18));
   ctx.fillPath();
   const w = Math.max(height, Math.min(1, fraction) * width);
   if (fraction > 0) {
@@ -70,7 +80,7 @@ function label(stack, text, size, color, weight) {
 async function build() {
   const { data, problem } = await load();
   const w = new ListWidget();
-  w.backgroundColor = BG;
+  w.backgroundGradient = background();
   w.setPadding(14, 14, 14, 14);
   w.url = SERVER;
   w.refreshAfterDate = new Date(Date.now() + 30 * 60 * 1000);

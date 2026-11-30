@@ -4,11 +4,13 @@ import { currentMonthKey, formatMoney, monthLabel, shiftMonth } from '../../../s
 import { averageSpending, compareCategories, monthlyTotals } from '../../../shared/trends';
 import type { AppData } from '../api';
 import { MoneyInOut } from '../components/MoneyInOut';
+import { MonthlyBars } from '../components/MonthlyBars';
 import { MonthSwitcher } from '../components/MonthSwitcher';
 
 export function TrendsPage({ data }: { data: AppData }) {
   const thisMonth = currentMonthKey();
   const [month, setMonth] = useState(thisMonth);
+  const [showAllChanges, setShowAllChanges] = useState(false);
 
   const totals = useMemo(
     () => monthlyTotals(data.transactions, month > thisMonth ? month : thisMonth),
@@ -33,16 +35,9 @@ export function TrendsPage({ data }: { data: AppData }) {
       ) : (
         <>
           <section className="card">
-            <div className="label">Average monthly spending</div>
-            <div className="big">{average ? formatMoney(average.cents) : '—'}</div>
+            <MonthlyBars months={totals.filter((t) => t.month <= month).slice(-6)} selected={month} onSelect={setMonth} averageCents={average?.cents ?? null} />
             {average && (
-              <div className="muted">
-                Based on {describeMonths(average.months)}
-                {inProgress ? '. This month isn’t over, so it’s left out.' : '.'}
-              </div>
-            )}
-            {average && (
-              <div className="mt">
+              <div className="mt" style={{ fontSize: 14 }}>
                 {name}
                 {inProgress ? ' so far' : ''}: <span className="num">{formatMoney(selected.spentCents)}</span> ·{' '}
                 <Delta cents={selected.spentCents - average.cents} above="above average" below="below average" />
@@ -52,9 +47,6 @@ export function TrendsPage({ data }: { data: AppData }) {
 
           <section className="card">
             <h2>Money in vs. money out</h2>
-            <p className="muted" style={{ marginTop: -4 }}>
-              When more goes out than comes in, the difference comes from savings, credit or loans.
-            </p>
             <MoneyInOut
               months={totals.filter((t) => t.month <= month).slice(-6)}
               selected={month}
@@ -82,7 +74,9 @@ export function TrendsPage({ data }: { data: AppData }) {
               {name} vs. {prevName}
             </h2>
             {!previous && <div className="muted">No data for {prevName} to compare with.</div>}
-            {compareCategories(selected, previous).map((c) => (
+            {compareCategories(selected, previous)
+              .slice(0, showAllChanges ? undefined : 6)
+              .map((c) => (
               <div key={c.category} className="row">
                 <div className="grow">
                   <div>{categoryLabel(c.category)}</div>
@@ -98,7 +92,11 @@ export function TrendsPage({ data }: { data: AppData }) {
                 </div>
               </div>
             ))}
-            {inProgress && previous && <p className="muted">{name} isn’t over yet, so these numbers can still go up.</p>}
+            {compareCategories(selected, previous).length > 6 && (
+              <button className="link-btn" onClick={() => setShowAllChanges(!showAllChanges)}>
+                {showAllChanges ? 'Show fewer' : `Show all ${compareCategories(selected, previous).length}`}
+              </button>
+            )}
           </section>
         </>
       )}

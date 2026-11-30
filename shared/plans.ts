@@ -260,7 +260,7 @@ function dollars(cents: number): string {
   return '$' + Math.round(cents / 100).toLocaleString('en-US');
 }
 
-export type Recommendation = { id: PlanId; focus: GoalFocus; reason: string };
+export type Recommendation = { id: PlanId; focus: GoalFocus; reason: string; short: string };
 
 /**
  * Which plan to suggest, from your situation:
@@ -289,6 +289,7 @@ export function recommendPlan(
     return {
       id: 'fifty',
       focus: 'debt',
+      short: 'Your needs are a big share of your income, so a steady split fits best.',
       reason: `You’re ${overspending ? 'spending more than comes in' : 'carrying card debt'}, but your needs and bills already take ${needsPercent}% of what comes in, so there isn’t much room to cut wants hard. 50/30/20 keeps your needs as they are and limits wants so at least 20% still goes to savings and debt.`,
     };
   }
@@ -309,6 +310,7 @@ export function recommendPlan(
     return {
       id: 'ahead',
       focus,
+      short: overspending ? 'You’re spending more than comes in — mostly on wants.' : 'Clear your card and stop needing advances.',
       reason: `Get ahead is built for getting back in control, and ${joinWords(why)}. Your needs are only ${needsPercent}% of what comes in, so the overspending is in wants — that’s where this plan cuts. ${goal} It’s a big change — spending money goes from about ${dollars(nowWants)} to ${dollars(ahead.wantsCents)} a month.`,
     };
   }
@@ -316,12 +318,14 @@ export function recommendPlan(
     return {
       id: 'fifty',
       focus: 'debt',
+      short: 'You’re living within your means — pay your card down steadily.',
       reason: `You’re living within what comes in, and you owe ${dollars(input.debtCents)} on your card. 50/30/20 pays it down steadily (about ${plans.fifty.payoffMonths ?? '?'} months) while keeping a solid amount of spending money.`,
     };
   }
   return {
     id: 'balanced',
     focus: 'savings',
+    short: 'You’re living within your means with no card debt.',
     reason: 'You’re living within what comes in and have no card debt. Balanced keeps your spending about the same, sets a little aside, and makes it easy to see where you stand.',
   };
 }

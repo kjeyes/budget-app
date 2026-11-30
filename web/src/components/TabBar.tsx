@@ -30,7 +30,7 @@ const ICONS: Record<Tab, ReactElement> = {
   ),
 };
 
-const LABELS: Record<Tab, string> = { month: 'This Month', trends: 'Trends', budget: 'Budget', settings: 'Bank & Settings' };
+const LABELS: Record<Tab, string> = { month: 'This Month', trends: 'Trends', budget: 'Budget', settings: 'Settings' };
 
 export function TabBar({ active }: { active: Tab }) {
   return (

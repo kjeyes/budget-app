@@ -16,19 +16,12 @@ import { currentMonthKey, formatMoney, monthLabel } from '../../../shared/summar
 import { monthlyTotals } from '../../../shared/trends';
 import { api, type AppData, type BankAccount } from '../api';
 import { BillsEditor } from '../components/BillsEditor';
+import { Donut } from '../components/Donut';
 
 const PLANS: { id: PlanId; name: string; tagline: string }[] = [
-  {
-    id: 'balanced',
-    name: 'Balanced',
-    tagline: 'For when you’re already living within what comes in. Keeps your spending about the same, sets a little aside, and shows where you stand.',
-  },
-  { id: 'fifty', name: '50 / 30 / 20', tagline: 'A steady, classic split: up to 50% needs, 30% wants, at least 20% to savings and debt.' },
-  {
-    id: 'ahead',
-    name: 'Get ahead',
-    tagline: 'For getting back in control when you’re spending more than comes in or carrying debt. At least 30% goes to paying off debt or building savings; wants are capped at 20%.',
-  },
+  { id: 'balanced', name: 'Balanced', tagline: 'Living within your means. Track it and save a little.' },
+  { id: 'fifty', name: '50 / 30 / 20', tagline: 'Steady: needs, wants, and 20% to savings & debt.' },
+  { id: 'ahead', name: 'Get ahead', tagline: 'Spending too much or in debt? Catch up fast.' },
 ];
 
 /** Dollars as typed -> cents. */
@@ -159,12 +152,15 @@ export function BudgetPage({ data, reload }: { data: AppData; reload: () => Prom
       <section className="card">
         <h2>Pick a plan</h2>
         <p className="muted" style={{ marginTop: -4 }}>
-          Based on {monthsText}: about <strong className="num">{formatMoney(income)}</strong> comes in each month. Your bills are{' '}
-          <strong className="num">{formatMoney(billsTotal)}</strong> a month and are always fully covered.
+          <strong className="num">{formatMoney(income)}</strong>/mo comes in · bills <strong className="num">{formatMoney(billsTotal)}</strong>/mo
+          (always covered)
         </p>
-        <div className="banner" style={{ marginBottom: 12 }}>
-          <strong>Recommended for you: {PLANS.find((p) => p.id === rec.id)?.name}.</strong> {rec.reason}
-        </div>
+        <details className="rec-box">
+          <summary>
+            <strong>✦ {PLANS.find((p) => p.id === rec.id)?.name} is recommended.</strong> {rec.short} <span className="small-link">Why?</span>
+          </summary>
+          <p style={{ margin: '8px 0 0' }}>{rec.reason}</p>
+        </details>
         <div className="plan-list">
           {PLANS.map((p) => {
             const pl = plans.built[p.id];
@@ -178,13 +174,13 @@ export function BudgetPage({ data, reload }: { data: AppData; reload: () => Prom
                   <span className="radio" aria-hidden="true" />
                 </div>
                 <div className="muted">{p.tagline}</div>
-                <div className="muted num" style={{ marginTop: 6, fontSize: 13 }}>
-                  Your real split: {pl.split.needs}% needs · {pl.split.wants}% wants · {pl.split.setAside}% savings &amp; debt
+                <div className="muted num" style={{ marginTop: 4, fontSize: 12 }}>
+                  {pl.split.needs}% needs · {pl.split.wants}% wants · {pl.split.setAside}% saved
                 </div>
                 <div className="plan-nums num">
-                  <span>Spending money {formatMoney(pl.wantsCents)}</span>
-                  <span>Save {formatMoney(pl.savingsCents)}</span>
-                  {debtCents > 0 && <span>Debt {formatMoney(pl.debtPaymentCents)}</span>}
+                  <span>Spend {formatMoney(pl.wantsCents).replace(/\.\d\d$/, '')}</span>
+                  <span>Save {formatMoney(pl.savingsCents).replace(/\.\d\d$/, '')}</span>
+                  {debtCents > 0 && <span>Debt {formatMoney(pl.debtPaymentCents).replace(/\.\d\d$/, '')}</span>}
                 </div>
               </button>
             );
@@ -203,26 +199,17 @@ export function BudgetPage({ data, reload }: { data: AppData; reload: () => Prom
       </section>
 
       <section className="card">
-        <h2>Where your {formatMoney(income)} goes</h2>
-        <div className="stack-bar" role="img" aria-label={segments.map((s) => `${s.label} ${formatMoney(s.cents)}`).join(', ')}>
-          {segments.map((s) => (
-            <span key={s.label} style={{ flexGrow: s.cents, background: s.color }} />
-          ))}
-        </div>
-        <div className="legend">
-          {segments.map((s) => (
-            <div key={s.label} className="legend-row">
-              <span className="swatch" style={{ background: s.color }} />
-              <span className="grow">{s.label}</span>
-              <span className="num">{formatMoney(s.cents)}</span>
-              <span className="num muted" style={{ width: 44, textAlign: 'right' }}>
-                {pct(s.cents, income)}%
-              </span>
-            </div>
-          ))}
-        </div>
+        <h2>Where your money goes</h2>
+        <Donut
+          slices={segments.map((s) => ({ key: s.label, label: s.label, cents: s.cents, color: s.color }))}
+          centerLabel="Comes in"
+          centerCents={income}
+          percentOf={income}
+        />
         {total > income && <div className="banner error mt">This budget is {formatMoney(total - income)} more than usually comes in.</div>}
 
+        <details className="mt">
+          <summary className="small-link" style={{ cursor: 'pointer' }}>How this plan fits you</summary>
         <ul className="facts">
           {!edited &&
             plan.notes.map((n) => (
@@ -255,15 +242,14 @@ export function BudgetPage({ data, reload }: { data: AppData; reload: () => Prom
             </li>
           )}
         </ul>
+        </details>
       </section>
 
       <details className="card" open>
         <summary>
           <strong>Your bills</strong> <span className="muted">· {basis.bills.length} · {formatMoney(billsTotal)}/month</span>
         </summary>
-        <p className="muted">
-          Charges that repeat every month. Every plan covers these in full. Tap “Not a bill” to remove one, or add one the app missed.
-        </p>
+        <p className="muted">Always fully covered by your plan.</p>
         <BillsEditor bills={basis.bills} overrides={data.billOverrides} transactions={data.transactions} reload={reload} />
         {basis.typical.oneOffs.length > 0 && (
           <>
@@ -289,9 +275,7 @@ export function BudgetPage({ data, reload }: { data: AppData; reload: () => Prom
 
       <section className="card">
         <h2>By category</h2>
-        <p className="muted" style={{ marginTop: -4 }}>
-          Change any amount you like. Bills are already included in their category.
-        </p>
+        <p className="muted" style={{ marginTop: -4 }}>Change any amount you like.</p>
         {categories.map((c) => (
           <div key={c} className="row">
             <label htmlFor={`b-${c}`} className="grow">
