@@ -124,7 +124,7 @@ export function HomePage({ data, reload }: { data: AppData; reload: () => Promis
           </section>
 
           {/* A few heads-ups, each with "Got it" */}
-          {m.nudges.length > 0 && (
+          {data.showHeadsUp && m.nudges.length > 0 && (
             <section className="card">
               <h2>Heads up</h2>
               <ul className="nudges">

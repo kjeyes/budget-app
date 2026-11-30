@@ -39,6 +39,8 @@ export type AppData = {
   planOverrides: Record<string, { done?: boolean; left?: number }>;
   /** Heads-ups you hid, with the date they stay hidden until. */
   hiddenNudges: Record<string, string>;
+  /** Show the "Heads up" notes on Home (Settings toggle). */
+  showHeadsUp: boolean;
   /** Merchant key -> true (is a bill) / false (not a bill). */
   billOverrides: Record<string, boolean>;
   /** Your custom category list (null = defaults). */
@@ -84,6 +86,7 @@ export const api = {
     call<{ moved: number }>('POST', '/api/categories/delete', { key, moveTo, categories }),
   setPlan: (id: string, change: { done?: boolean | null; left?: number | null }) => call('POST', '/api/plan', { id, ...change }),
   hideNudge: (id: string, until: string) => call('POST', '/api/nudge/hide', { id, until }),
+  setPrefs: (prefs: { showHeadsUp?: boolean }) => call('POST', '/api/prefs', prefs),
   bank: () => call<BankInfo>('GET', '/api/bank'),
   connectBank: (setupToken: string) => call<{ added: number; warnings: string[] }>('POST', '/api/bank/connect', { setupToken }),
   syncBank: () => call<{ added: number; warnings: string[] }>('POST', '/api/bank/sync', {}),

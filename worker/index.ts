@@ -135,6 +135,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
         bankConnected: await isConnected(db),
         planOverrides: JSON.parse((await getSetting(db, 'plan_overrides')) ?? '{}'),
         hiddenNudges: JSON.parse((await getSetting(db, 'hidden_nudges')) ?? '{}'),
+        showHeadsUp: (await getSetting(db, 'show_heads_up')) === 'on', // off unless you turn it on in Settings
         billOverrides: JSON.parse((await getSetting(db, 'bill_overrides')) ?? '{}'),
         categories: JSON.parse((await getSetting(db, 'categories')) ?? 'null'),
         dismissedSuggestions: JSON.parse((await getSetting(db, 'dismissed_suggestions')) ?? '[]'),
@@ -293,6 +294,13 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       if (Object.keys(o).length) all[id] = o;
       else delete all[id];
       await setSetting(db, 'plan_overrides', JSON.stringify(all));
+      return json({ ok: true });
+    }
+
+    case 'POST /api/prefs': {
+      // Settings toggles
+      const { showHeadsUp } = await readJson<{ showHeadsUp?: boolean }>(request);
+      if (typeof showHeadsUp === 'boolean') await setSetting(db, 'show_heads_up', showHeadsUp ? 'on' : 'off');
       return json({ ok: true });
     }
 

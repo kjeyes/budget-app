@@ -21,6 +21,7 @@ export function SettingsPage({
   const [status, setStatus] = useState<Status>(null);
   const [script, setScript] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [headsUp, setHeadsUp] = useState(data.showHeadsUp);
 
   async function loadBank() {
     try {
@@ -169,6 +170,31 @@ export function SettingsPage({
           </section>
         </>
       )}
+
+      {/* ---------- Home ---------- */}
+      <section className="card">
+        <h2>Home</h2>
+        <label className="toggle-row" style={{ marginBottom: 0, padding: 0, background: 'none' }}>
+          <span>
+            <strong>Heads up</strong>
+            <div className="muted" style={{ fontSize: 13 }}>
+              Short notes on Home, like “Dining is above your usual” or “Progressive comes out around the 13th.”
+            </div>
+          </span>
+          <input
+            type="checkbox"
+            checked={headsUp}
+            onChange={(e) => {
+              const on = e.target.checked;
+              setHeadsUp(on); // flip right away, save in the background
+              run('prefs', async () => {
+                await api.setPrefs({ showHeadsUp: on });
+                return on ? 'Heads up is on.' : 'Heads up is off.';
+              });
+            }}
+          />
+        </label>
+      </section>
 
       {/* ---------- Widget ---------- */}
       <section className="card stack">
