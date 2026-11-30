@@ -50,9 +50,13 @@ export function SpendingPage({ data, reload }: { data: AppData; reload: () => Pr
 
   const groups = groupTotals(rangeTxs, bucketer);
   const spent = groups.bills + groups.needs + groups.wants;
-  const slices: Slice[] = (['bills', 'needs', 'wants'] as Group[])
-    .map((g) => ({ key: g, label: GROUP_LABEL[g], cents: groups[g], color: colors(g).color }))
-    .filter((s) => s.cents > 0);
+  // The donut is what you made: Bills, Needs and Wants are slices of it, green is what's left
+  const made = m.made;
+  const leftover = made - spent;
+  const slices: Slice[] = [
+    ...(['bills', 'needs', 'wants'] as Group[]).map((g) => ({ key: g, label: GROUP_LABEL[g], cents: groups[g], color: colors(g).color })),
+    ...(leftover > 0 ? [{ key: '_left', label: r.isNow ? 'Left' : 'Left over', cents: leftover, color: 'var(--c1)' }] : []),
+  ].filter((s) => s.cents > 0);
 
   const suggestions = useMemo(
     () => suggestCategories(data.transactions, bucketer, subcategories(), data.dismissedSuggestions ?? []),
@@ -95,7 +99,16 @@ export function SpendingPage({ data, reload }: { data: AppData; reload: () => Pr
         <RangePicker r={r} />
         {slices.length > 0 ? (
           <div style={{ marginTop: 10 }}>
-            <Donut slices={slices} centerLabel="Spent" centerCents={spent} onOpen={(k) => setOpenGroup(k as Group)} />
+            <Donut
+              slices={slices}
+              centerLabel={made > 0 ? 'Made' : 'Spent'}
+              centerCents={made > 0 ? made : spent}
+              percentOf={made > 0 ? Math.max(made, spent) : undefined}
+              onOpen={(k) => k !== '_left' && setOpenGroup(k as Group)}
+            />
+            {leftover < 0 && made > 0 && (
+              <p className="up" style={{ margin: '8px 0 0', textAlign: 'center', fontWeight: 600 }}>{noCents(-leftover)} more than you made</p>
+            )}
           </div>
         ) : (
           <p className="muted">No spending yet.</p>
@@ -193,6 +206,12 @@ export function SpendingPage({ data, reload }: { data: AppData; reload: () => Pr
           })}
         </section>
       )}
+
+      <div className="section-title">
+        <h2>Recent</h2>
+        <span className="muted">Tap to change</span>
+      </div>
+      <TransactionList key={r.range.start} transactions={rangeTxs} onPick={setPicking} colors={colors} bucketOf={bucketer.bucketOf} limit={10} />
 
       {/* What's inside a group or category */}
       {(openBucket || openGroup) && !picking && (

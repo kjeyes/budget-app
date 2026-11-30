@@ -365,3 +365,12 @@ body { overflow-wrap: anywhere; }
 .spark { display: flex; align-items: flex-end; gap: 3px; height: 54px; margin-top: 6px; }
 .spark span { flex: 1; border-radius: 3px 3px 1px 1px; opacity: 0.8; }
 .spark span { max-width: 22px; }
+
+/* Paycheck donut (Home) */
+.paydonut { position: relative; width: 240px; height: 240px; margin: 0 auto; }
+.paydonut-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.paydonut-amt { font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-size: 40px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.paydonut-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; margin-top: 10px; font-size: 13px; color: var(--muted); }
+.paydonut-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.paydonut-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.paydonut-legend b { color: var(--text); font-weight: 600; }

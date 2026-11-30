@@ -71,7 +71,7 @@ export function Donut({ slices, centerLabel, centerCents, percentOf, onOpen }: P
             <span className="num muted" style={{ width: 40, textAlign: 'right' }}>
               {Math.round((s.cents / of) * 100)}%
             </span>
-            {onOpen && <span className="muted">›</span>}
+            {onOpen && !s.key.startsWith('_') && <span className="muted">›</span>}
           </button>
         ))}
       </div>

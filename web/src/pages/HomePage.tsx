@@ -9,7 +9,9 @@ import type { Transaction } from '../../../shared/types';
 import { api, type AppData } from '../api';
 import { makeCategoryColors } from '../categoryStyle';
 import { allCategories, CategorySheet } from '../components/CategorySheet';
+import { PaycheckDonut } from '../components/PaycheckDonut';
 import { RangePicker } from '../components/RangePicker';
+import { groupTotals } from '../../../shared/buckets';
 import { TransactionList } from '../components/TransactionList';
 import { useMoney } from '../useMoney';
 import { useRange } from '../useRange';
@@ -39,7 +41,7 @@ export function HomePage({ data, reload }: { data: AppData; reload: () => Promis
   const { insight, made, spent, bills } = m;
   const left = insight.leftCents;
   const daysToPayday = r.period && r.isNow ? daysBetween(r.today, r.period.end) + 1 : null;
-  const msMax = Math.max(1, made, spent);
+  const groups = groupTotals(m.rangeTxs, m.bucketer);
 
   async function act(fn: () => Promise<unknown>) {
     try {
@@ -84,30 +86,19 @@ export function HomePage({ data, reload }: { data: AppData; reload: () => Promis
           {/* Made vs. spent */}
           <section className="card hero">
             <RangePicker r={r} />
-            <div className="ms">
-              <div>
-                <div className="label">Made</div>
-                <div className="ms-amt">{noCents(made)}</div>
-              </div>
-              <div>
-                <div className="label">Spent</div>
-                <div className="ms-amt">{noCents(spent)}</div>
-              </div>
-            </div>
-            <div className="ms-bars" aria-hidden="true">
-              <span style={{ width: `${(made / msMax) * 100}%`, background: 'var(--money-in)' }} />
-              <span style={{ width: `${(spent / msMax) * 100}%`, background: 'var(--money-out)' }} />
-            </div>
-            <div className={`ms-result ${made - spent >= 0 ? 'down' : 'up'}`}>
-              {made - spent >= 0 ? `${noCents(made - spent)} ${r.isNow ? 'left' : 'left over'}` : `${noCents(spent - made)} more than you made`}
+            <div style={{ marginTop: 8 }}>
+              <PaycheckDonut
+                made={made}
+                bills={groups.bills}
+                needs={groups.needs}
+                wants={groups.wants}
+                toCome={r.isNow ? insight.billsDueCents : 0}
+                word={r.word}
+                isNow={r.isNow}
+              />
             </div>
             {r.isNow && (
-              <div className="muted" style={{ marginTop: 4 }}>
-                {insight.billsDueCents > 0 && (
-                  <>
-                    {left >= 0 ? `${noCents(left)} after` : `Short ${noCents(-left)} with`} {noCents(insight.billsDueCents)} in bills & plan payments still to come ·{' '}
-                  </>
-                )}
+              <div className="muted" style={{ marginTop: 6 }}>
                 {left > 0 && insight.daysLeft > 0 && `≈ ${noCents(insight.perDayCents)}/day · `}
                 {daysToPayday !== null
                   ? `payday in ${daysToPayday} day${daysToPayday === 1 ? '' : 's'}`
@@ -182,34 +173,9 @@ export function HomePage({ data, reload }: { data: AppData; reload: () => Promis
             </a>
           )}
 
-          <div className="section-title">
-            <h2>Recent</h2>
-            <span className="muted">Tap to change</span>
-          </div>
-          <TransactionList key={r.range.start} transactions={m.rangeTxs} onPick={setPicking} colors={colors} bucketOf={m.bucketer.bucketOf} limit={10} />
         </>
       )}
 
-      <CategorySheet
-        target={
-          picking
-            ? (() => {
-                const b = m.bucketer.bucketOf(picking);
-                const c = classify(picking);
-                const current = c.kind === 'transfer' ? 'transfers' : b === 'bills' || b === null ? (isNeed(c.category) ? 'needs' : 'wants') : b;
-                const sameMerchantCount = data.transactions.filter((t) => merchantKey(t.merchant) === merchantKey(picking.merchant)).length;
-                return { merchant: picking.merchant, id: picking.id, subtitle: `${formatMoney(picking.amountCents)} · ${picking.date}`, current, sameMerchantCount };
-              })()
-            : null
-        }
-        categories={allCategories()}
-        onPick={async (category, all) => {
-          const tx = picking;
-          setPicking(null);
-          if (tx) await act(() => api.setCategory(tx, category, all));
-        }}
-        onClose={() => setPicking(null)}
-      />
     </main>
   );
 }
