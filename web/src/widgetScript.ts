@@ -11,7 +11,7 @@ const TOKEN = ${JSON.stringify(token)};
 
 const fm = FileManager.local();
 const CACHE = fm.joinPath(fm.documentsDirectory(), "budget-widget-cache.json");
-const BLUE = new Color("#257DE0"), RED = new Color("#E5484D"), GREEN = new Color("#2E9E5B");
+const BLUE = new Color("#257DE0"), RED = new Color("#E5484D"), GREEN = new Color("#2E9E5B"), ORANGE = new Color("#E8890C");
 const TEXT = Color.dynamic(new Color("#111827"), new Color("#F3F4F6"));
 const MUTED = Color.dynamic(new Color("#6B7280"), new Color("#9CA3AF"));
 const BG = Color.dynamic(new Color("#FFFFFF"), new Color("#1C1D21"));
@@ -100,8 +100,15 @@ async function build() {
     const over = data.leftCents < 0;
     left.addImage(bar(data.spentCents / data.budgetCents, over ? RED : BLUE, family === "small" ? 120 : 140, 8));
     left.addSpacer(5);
-    label(left, over ? money(-data.leftCents) + " over" : money(data.leftCents) + " left", 14, over ? RED : GREEN, "semibold");
-    label(left, "of " + money(data.budgetCents) + " · day " + data.dayOfMonth + "/" + data.daysInMonth, 11, MUTED);
+    label(left, "of " + money(data.budgetCents) + " budget", 11, MUTED);
+    if (data.safeToSpendCents !== null && data.safeToSpendCents !== undefined) {
+      // "Stay on track": what's still safe to spend on wants, after covering any overspending
+      const tight = data.overspentCount > 0;
+      label(left, "Safe to spend " + money(data.safeToSpendCents), 13, data.safeToSpendCents > 0 ? (tight ? ORANGE : GREEN) : RED, "semibold");
+      label(left, money(data.perDayCents) + "/day" + (tight ? " · over in " + data.overspentCount : ""), 11, MUTED);
+    } else {
+      label(left, over ? money(-data.leftCents) + " over" : money(data.leftCents) + " left", 14, over ? RED : GREEN, "semibold");
+    }
   } else {
     label(left, "No budget set yet", 12, MUTED);
   }

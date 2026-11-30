@@ -4,7 +4,9 @@ import { categoryLabel, STANDARD_CATEGORIES } from '../../../shared/rules';
 import { currentMonthKey, formatMoney, monthLabel, summarizeMonth } from '../../../shared/summary';
 import type { Transaction } from '../../../shared/types';
 import { api, type AppData } from '../api';
+import { computeOnTrack } from '../../../shared/ontrack';
 import { CategorySheet } from '../components/CategorySheet';
+import { OnTrackCard } from '../components/OnTrackCard';
 import { MonthSwitcher } from '../components/MonthSwitcher';
 import { TransactionList } from '../components/TransactionList';
 
@@ -27,6 +29,22 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
   );
 
   const budget = budgetTotal(data.budgets);
+  const now = new Date();
+  const todayKey = `${thisMonth}-${String(now.getDate()).padStart(2, '0')}`;
+  const onTrack = useMemo(
+    () =>
+      month === thisMonth && budget > 0
+        ? computeOnTrack({
+            budgets: data.budgets,
+            monthTransactions: monthTxs,
+            allTransactions: data.transactions,
+            savingsGoalCents: data.plan?.savingsCents ?? 0,
+            debtGoalCents: data.plan?.debtPaymentCents ?? 0,
+            today: todayKey,
+          })
+        : null,
+    [month, thisMonth, budget, data, monthTxs, todayKey]
+  );
   const hasBudget = budget > 0;
   const left = budget - summary.spentCents;
 
@@ -70,6 +88,8 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
         </div>
       ) : (
         <>
+          {onTrack && <OnTrackCard t={onTrack} />}
+
           <section className="card">
             <div className="label">Spent{month === thisMonth ? ' so far' : ''}</div>
             <div className="big">{formatMoney(summary.spentCents)}</div>
@@ -132,6 +152,12 @@ export function ThisMonthPage({ data, reload }: { data: AppData; reload: () => P
                   {b !== undefined && (
                     <div className={`sub num ${over ? 'up' : ''}`}>
                       {over ? `${formatMoney(c.cents - b)} over` : `${formatMoney(b - c.cents)} left`} of {formatMoney(b)}
+                      {(() => {
+                        const adj = onTrack?.categories.find((x) => x.category === c.category);
+                        return adj && !over && adj.canSpendCents < b - c.cents ? (
+                          <strong> · spend up to {formatMoney(adj.canSpendCents)} to stay on track</strong>
+                        ) : null;
+                      })()}
                     </div>
                   )}
                 </div>

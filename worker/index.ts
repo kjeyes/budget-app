@@ -6,6 +6,7 @@
  */
 import { parseTransactionsCsv } from '../shared/csv';
 import { merchantKey } from '../shared/categorize';
+import { computeOnTrack } from '../shared/ontrack';
 import { classify } from '../shared/rules';
 import { dateInZone, monthLabel, summarizeMonth } from '../shared/summary';
 import { SimpleFinError } from '../shared/simplefin';
@@ -269,9 +270,28 @@ async function widgetSummary(request: Request, env: Env): Promise<Response> {
     budgetCents: budgets[c.category] ?? null,
   }));
 
+  const plan = JSON.parse((await getSetting(db, 'budget_plan')) ?? 'null') as {
+    savingsCents?: number;
+    debtPaymentCents?: number;
+  } | null;
+  const onTrack =
+    budgetCents > 0
+      ? computeOnTrack({
+          budgets,
+          monthTransactions: txs,
+          allTransactions: await allTransactions(db),
+          savingsGoalCents: plan?.savingsCents ?? 0,
+          debtGoalCents: plan?.debtPaymentCents ?? 0,
+          today,
+        })
+      : null;
+
   return json({
     month,
     monthLabel: monthLabel(month),
+    safeToSpendCents: onTrack?.wantsCanSpendCents ?? null,
+    perDayCents: onTrack?.perDayCents ?? null,
+    overspentCount: onTrack?.overspent.length ?? 0,
     spentCents: summary.spentCents,
     incomeCents: summary.incomeCents,
     budgetCents: budgetCents > 0 ? budgetCents : null,
