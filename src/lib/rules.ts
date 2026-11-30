@@ -45,10 +45,19 @@ export type Counted = {
   note?: string;
 };
 
-export function classify(tx: Pick<Transaction, 'merchant' | 'category' | 'account' | 'amountCents'>): Counted {
+type Classifiable = Pick<Transaction, 'merchant' | 'category' | 'account' | 'amountCents' | 'userCategory'>;
+
+export function classify(tx: Classifiable): Counted {
   const category = tx.category.toLowerCase();
   const amount = tx.amountCents;
   const transfer = (note = 'Transfer · not counted'): Counted => ({ kind: 'transfer', category, cents: 0, note });
+
+  // A category you picked yourself always wins.
+  if (tx.userCategory) {
+    if (category === 'transfers') return transfer();
+    if (category === 'income' || category === 'from_people') return { kind: 'income', category, cents: amount };
+    return { kind: 'spending', category, cents: -amount };
+  }
 
   if (SAVINGS_ACCOUNTS.some((re) => re.test(tx.account))) return transfer();
   if (TRANSFER_MERCHANTS.some((re) => re.test(tx.merchant))) return transfer();
@@ -75,7 +84,7 @@ export function classify(tx: Pick<Transaction, 'merchant' | 'category' | 'accoun
 }
 
 /** Shortcut when only the kind matters. */
-export function kindOf(tx: Pick<Transaction, 'merchant' | 'category' | 'account' | 'amountCents'>): Kind {
+export function kindOf(tx: Classifiable): Kind {
   return classify(tx).kind;
 }
 
@@ -96,7 +105,15 @@ function formatCents(cents: number): string {
 const LABELS: Record<string, string> = {
   sent_to_people: 'Sent to People',
   from_people: 'From People',
+  transfers: 'Transfer (not counted)',
 };
+
+/** Categories always offered in the picker, even before they've been used. */
+export const STANDARD_CATEGORIES = [
+  'dining_drinks', 'groceries', 'shopping', 'health_wellness', 'services', 'financial',
+  'transportation', 'travel', 'entertainment', 'education', 'housing', 'gifts_donations',
+  'sent_to_people', 'other', 'income', 'transfers',
+];
 
 /** 'dining_drinks' -> 'Dining & Drinks' */
 export function categoryLabel(category: string): string {

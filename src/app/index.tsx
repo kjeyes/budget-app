@@ -1,20 +1,29 @@
-import { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 
+import { CategoryPicker } from '../components/CategoryPicker';
 import { MonthSwitcher } from '../components/MonthSwitcher';
+import { merchantKey } from '../lib/categorize';
 import { parseTransactionsCsv } from '../lib/csv';
 import {
   countTransactions,
   deleteAllTransactions,
+  getCategoryRules,
   getMonthTransactions,
+  getSetting,
+  getUsedCategories,
   insertTransactions,
+  saveCategoryRule,
+  setTransactionCategory,
 } from '../lib/db';
-import { categoryLabel, classify } from '../lib/rules';
+import { categoryLabel, classify, STANDARD_CATEGORIES } from '../lib/rules';
+import { isConnected } from '../lib/simplefin';
+import { resetSyncWindow, SYNC_START, syncIfDue, syncNow } from '../lib/sync';
 import { currentMonthKey, formatMoney, monthLabel, summarizeMonth, type MonthSummary } from '../lib/summary';
 import type { Transaction } from '../lib/types';
 import { colors, common } from '../theme';
@@ -30,6 +39,9 @@ export default function ThisMonthScreen() {
   const [totalCount, setTotalCount] = useState(0);
   const [busy, setBusy] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [picking, setPicking] = useState<Transaction | null>(null);
+  const [categories, setCategories] = useState<string[]>(STANDARD_CATEGORIES);
 
   function changeMonth(m: string) {
     setMonth(m);
@@ -41,6 +53,12 @@ export default function ThisMonthScreen() {
     setTransactions(txs);
     setSummary(summarizeMonth(txs));
     setTotalCount(await countTransactions(db));
+    const used = await getUsedCategories(db);
+    setCategories(
+      [...new Set([...STANDARD_CATEGORIES, ...used])]
+        .filter((c) => c !== 'uncategorized')
+        .sort((a, b) => categoryLabel(a).localeCompare(categoryLabel(b)))
+    );
   }, [db, month]);
 
   // Reload whenever this tab is shown (or the month changes).
@@ -49,6 +67,45 @@ export default function ThisMonthScreen() {
       load().catch((e) => Alert.alert('Could not load data', String(e)));
     }, [load])
   );
+
+  // When the app opens, sync with the bank if it's been a while.
+  useEffect(() => {
+    syncIfDue(db).then((r) => {
+      if (r && r.added > 0) load().catch(() => {});
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only once, when the app opens
+  }, [db]);
+
+  /** Pull down on the list to sync with the bank. */
+  async function refresh() {
+    if (!(await isConnected())) {
+      Alert.alert('Bank not connected', 'Connect SimpleFIN on the Bank tab to sync automatically.');
+      return;
+    }
+    setRefreshing(true);
+    try {
+      const r = await syncNow(db);
+      await load();
+      if (r.added > 0) Alert.alert('Synced', `Added ${r.added} new transaction${r.added === 1 ? '' : 's'}.`);
+    } catch (e) {
+      Alert.alert('Sync failed', e instanceof Error ? e.message : String(e));
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  async function pickCategory(category: string, applyToAll: boolean) {
+    const tx = picking;
+    setPicking(null);
+    if (!tx) return;
+    try {
+      if (applyToAll) await saveCategoryRule(db, merchantKey(tx.merchant), category);
+      else await setTransactionCategory(db, tx.id, category);
+      await load();
+    } catch (e) {
+      Alert.alert('Could not change category', String(e));
+    }
+  }
 
   async function importCsv() {
     try {
@@ -65,10 +122,24 @@ export default function ThisMonthScreen() {
         Alert.alert("Couldn't import", result.error);
         return;
       }
-      const added = await insertTransactions(db, result.transactions);
-      const skipped = result.transactions.length - added;
+      // Bank sync covers everything from the sync start date on, so skip those rows (no double counting).
+      const syncStart = await getSetting(db, SYNC_START);
+      const rows = syncStart ? result.transactions.filter((t) => t.date < syncStart) : result.transactions;
+      const coveredBySync = result.transactions.length - rows.length;
+      // Apply categories you've chosen for these merchants.
+      const rules = await getCategoryRules(db);
+      for (const t of rows) {
+        const rule = rules.get(merchantKey(t.merchant));
+        if (rule) {
+          t.category = rule;
+          t.userCategory = true;
+        }
+      }
+      const added = await insertTransactions(db, rows);
+      const skipped = rows.length - added;
       const lines = [`Added ${added} new transaction${added === 1 ? '' : 's'}.`];
       if (skipped > 0) lines.push(`Skipped ${skipped} already imported.`);
+      if (coveredBySync > 0) lines.push(`Skipped ${coveredBySync} from ${syncStart} on — bank sync covers those.`);
       if (result.badRows.length > 0) {
         lines.push(
           `Couldn't read row(s): ${result.badRows.slice(0, 10).join(', ')}${result.badRows.length > 10 ? '…' : ''}`
@@ -91,6 +162,7 @@ export default function ThisMonthScreen() {
         style: 'destructive',
         onPress: async () => {
           await deleteAllTransactions(db);
+          await resetSyncWindow(db);
           await load();
         },
       },
@@ -112,8 +184,8 @@ export default function ThisMonthScreen() {
         <View style={common.card}>
           <Text style={styles.emptyTitle}>No transactions yet</Text>
           <Text style={common.muted}>
-            Save your CSV to the Files app (for example in iCloud Drive), then tap “Import CSV”. The first row must be:
-            date,merchant,amount,category
+            Connect your bank on the Bank tab, or save a CSV to the Files app and tap “Import CSV”. The CSV’s first row
+            must be: date,merchant,amount,category
           </Text>
         </View>
       ) : (
@@ -180,17 +252,19 @@ export default function ThisMonthScreen() {
       <FlatList
         data={visible}
         keyExtractor={(t) => t.id}
-        renderItem={({ item }) => <TransactionRow tx={item} />}
+        renderItem={({ item }) => <TransactionRow tx={item} onPress={() => setPicking(item)} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
         ListHeaderComponent={header}
         ListFooterComponent={footer}
         ItemSeparatorComponent={() => <View style={styles.separator} />}
         contentContainerStyle={common.content}
       />
+      <CategoryPicker tx={picking} categories={categories} onPick={pickCategory} onClose={() => setPicking(null)} />
     </SafeAreaView>
   );
 }
 
-function TransactionRow({ tx }: { tx: Transaction }) {
+function TransactionRow({ tx, onPress }: { tx: Transaction; onPress: () => void }) {
   const counted = classify(tx);
   const isTransfer = counted.kind === 'transfer';
   const day = Number(tx.date.slice(8, 10));
@@ -201,7 +275,12 @@ function TransactionRow({ tx }: { tx: Transaction }) {
   ].filter(Boolean);
 
   return (
-    <View style={[styles.txRow, isTransfer && styles.txTransfer]}>
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [styles.txRow, isTransfer && styles.txTransfer, pressed && styles.txPressed]}
+      accessibilityRole="button"
+      accessibilityHint="Change category"
+    >
       <View style={styles.txLeft}>
         <Text style={styles.txMerchant} numberOfLines={1}>
           {tx.merchant}
@@ -214,7 +293,7 @@ function TransactionRow({ tx }: { tx: Transaction }) {
         {tx.amountCents > 0 ? '+' : ''}
         {formatMoney(tx.amountCents)}
       </Text>
-    </View>
+    </Pressable>
   );
 }
 
@@ -245,6 +324,7 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
   },
   txTransfer: { opacity: 0.5 },
+  txPressed: { backgroundColor: colors.selectedRow },
   txLeft: { flex: 1, marginRight: 12 },
   txMerchant: { fontSize: 15, color: colors.text },
   txDetails: { fontSize: 13, color: colors.muted, marginTop: 2 },

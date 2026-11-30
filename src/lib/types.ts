@@ -9,8 +9,10 @@ export type Transaction = {
   amountCents: number;
   category: string;
   account: string;
-  /** Where it came from: 'csv' now, 'simplefin' in Phase 3. */
+  /** Where it came from: 'csv' or 'simplefin'. */
   source: string;
+  /** True when you picked the category yourself. Your choice always wins over the automatic rules. */
+  userCategory?: boolean;
 };
 
 /** How a transaction counts toward the budget. */
