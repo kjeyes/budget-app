@@ -26,16 +26,19 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return data as T;
 }
 
-export type SavedPlan = {
-  id: 'fifty' | 'ahead' | 'balanced' | 'custom';
-  focus: 'savings' | 'debt';
-  savingsCents: number;
-  debtPaymentCents: number;
-};
 export type AppData = {
   transactions: Transaction[];
-  budgets: Record<string, number>;
-  plan: SavedPlan | null;
+  /** Bank accounts with today's balances (from SimpleFIN). */
+  accounts: BankAccount[];
+  /** Saved daily balances, for progress over time. */
+  balanceHistory: { accountId: string; date: string; cents: number }[];
+  lastSyncAt: string | null;
+  syncWarnings: string[];
+  bankConnected: boolean;
+  /** Your corrections to payment plans. */
+  planOverrides: Record<string, { done?: boolean; left?: number }>;
+  /** Heads-ups you hid, with the date they stay hidden until. */
+  hiddenNudges: Record<string, string>;
   /** Merchant key -> true (is a bill) / false (not a bill). */
   billOverrides: Record<string, boolean>;
   /** Your custom category list (null = defaults). */
@@ -79,7 +82,8 @@ export const api = {
     call('POST', '/api/suggestions/apply', a),
   deleteCategory: (key: string, moveTo: string, categories: CategoryDef[]) =>
     call<{ moved: number }>('POST', '/api/categories/delete', { key, moveTo, categories }),
-  saveBudgets: (budgets: Record<string, number>, plan: SavedPlan | null) => call('PUT', '/api/budgets', { budgets, plan }),
+  setPlan: (id: string, change: { done?: boolean | null; left?: number | null }) => call('POST', '/api/plan', { id, ...change }),
+  hideNudge: (id: string, until: string) => call('POST', '/api/nudge/hide', { id, until }),
   bank: () => call<BankInfo>('GET', '/api/bank'),
   connectBank: (setupToken: string) => call<{ added: number; warnings: string[] }>('POST', '/api/bank/connect', { setupToken }),
   syncBank: () => call<{ added: number; warnings: string[] }>('POST', '/api/bank/sync', {}),

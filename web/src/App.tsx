@@ -2,18 +2,19 @@ import { useCallback, useEffect, useState } from 'react';
 import { configureCategories } from '../../shared/categories';
 import { api, NotLoggedIn, type AppData } from './api';
 import { TabBar, type Tab } from './components/TabBar';
-import { InsightsPage } from './pages/InsightsPage';
+import { BillsPage } from './pages/BillsPage';
 import { CategoriesPage } from './pages/CategoriesPage';
+import { HomePage } from './pages/HomePage';
+import { SpendingPage } from './pages/SpendingPage';
 import { LoginPage } from './pages/LoginPage';
 import { SettingsPage } from './pages/SettingsPage';
-import { ThisMonthPage } from './pages/ThisMonthPage';
-import { TrendsPage } from './pages/TrendsPage';
 
 type Page = Tab | 'categories';
-const PAGES: Page[] = ['month', 'trends', 'budget', 'settings', 'categories'];
+const PAGES: Page[] = ['month', 'spending', 'bills', 'settings', 'categories'];
 
 function tabFromHash(): Page {
-  const t = window.location.hash.replace('#/', '') as Page;
+  const raw = window.location.hash.replace('#/', '');
+  const t = (raw === 'trends' || raw === 'budget' ? 'spending' : raw) as Page; // old links still work
   return PAGES.includes(t) ? t : 'month';
 }
 
@@ -82,17 +83,17 @@ export function App() {
       {!data ? (
         <div className="login center muted">Loading…</div>
       ) : tab === 'month' ? (
-        <ThisMonthPage data={data} reload={reload} />
-      ) : tab === 'trends' ? (
-        <TrendsPage data={data} />
-      ) : tab === 'budget' ? (
-        <InsightsPage data={data} reload={reload} />
+        <HomePage data={data} reload={reload} />
+      ) : tab === 'spending' ? (
+        <SpendingPage data={data} reload={reload} />
+      ) : tab === 'bills' ? (
+        <BillsPage data={data} reload={reload} />
       ) : tab === 'categories' ? (
         <CategoriesPage data={data} reload={reload} />
       ) : (
         <SettingsPage data={data} reload={reload} onLoggedOut={() => setAuth('login')} />
       )}
-      <TabBar active={tab === 'categories' ? 'budget' : tab} />
+      <TabBar active={tab === 'categories' ? 'spending' : tab} />
     </>
   );
 }

@@ -10,13 +10,14 @@ A private budgeting website (works on iPhone via **Add to Home Screen**) plus a
 
 ## Where things are
 
-- `shared/` — the logic used everywhere: CSV reading, what counts as spending
-  (`rules.ts`), category guessing, trends, budget suggestions, SimpleFIN parsing
-- `worker/` — the server (`index.ts` = API + schedule, `sync.ts` = SimpleFIN,
-  `security.ts` = passwords/encryption, `store.ts` = database)
-- `web/` — the website (React)
-- `migrations/` — database tables
-- `scripts/` — tests and checks you can run on a computer
+- `web/src/pages/` — Home (made vs spent, heads-ups, bills, recent), Spending (Bills/Needs/Wants,
+  your usual, suggestions, trends), Bills (this month, payment plans, progress), Settings, Categories
+- `shared/` — the logic: what counts (`rules.ts`), Bills/Needs/Wants (`buckets.ts`), bills
+  (`bills.ts`, `billcheck.ts`), payment plans (`paymentplans.ts`), pay periods, nudges
+  (`insights.ts`), category suggestions, SimpleFIN parsing
+- `worker/` — the server (API, scheduled sync, security, database)
+- `migrations/` — database tables (the old `budgets` table is no longer used)
+- `scripts/` — tests (`npm test`) and checks
 
 ## Security
 

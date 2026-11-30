@@ -3,7 +3,7 @@
  */
 import { merchantKey } from './categorize';
 import { addDays } from './payperiod';
-import { findBills, type BillOverrides } from './plans';
+import { findBills, type BillOverrides } from './bills';
 import type { Transaction } from './types';
 
 export type BillStatus = {

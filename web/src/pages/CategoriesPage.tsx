@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { subcategories, type CategoryDef, type CategoryKind } from '../../../shared/categories';
 import { bucketLabel, makeBucketer } from '../../../shared/buckets';
 import { merchantKey } from '../../../shared/categorize';
-import { findBills } from '../../../shared/plans';
+import { findBills } from '../../../shared/bills';
 import { categoryKey, categoryLabel, classify } from '../../../shared/rules';
 import { currentMonthKey, formatMoney } from '../../../shared/summary';
 import type { Transaction } from '../../../shared/types';
@@ -113,7 +113,7 @@ export function CategoriesPage({ data, reload }: { data: AppData; reload: () => 
 
   return (
     <main className="page">
-      <a href="#/budget" className="back-link">‹ Insights</a>
+      <a href="#/spending" className="back-link">‹ Spending</a>
       <h1>Categories</h1>
       {error && <div className="banner error">{error}</div>}
 

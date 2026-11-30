@@ -12,6 +12,7 @@ import {
   getSetting,
   insertTransactions,
   latestCsvDate,
+  saveBalanceSnapshot,
   saveBankAccounts,
   setSetting,
 } from './store';
@@ -91,6 +92,7 @@ export async function syncNow(env: Env): Promise<SyncResult> {
 
   const added = await insertTransactions(db, transactions);
   await saveBankAccounts(db, accounts);
+  await saveBalanceSnapshot(db, accounts, today);
   await setSetting(db, KEYS.lastSyncAt, new Date().toISOString());
   await setSetting(db, KEYS.lastSyncDate, today);
   await setSetting(db, KEYS.warnings, JSON.stringify(warnings));

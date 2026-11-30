@@ -8,7 +8,7 @@
  */
 import { merchantKey } from './categorize';
 import { categoryName, isNeed, isSubcategory } from './categories';
-import { findBills, type BillOverrides } from './plans';
+import { findBills, type BillOverrides } from './bills';
 import { classify } from './rules';
 import type { Transaction } from './types';
 

@@ -8,21 +8,21 @@ import { parseTransactionsCsv } from '../shared/csv';
 import { merchantKey } from '../shared/categorize';
 import { BASE_GROUPS, configureCategories, SPECIAL_CATEGORIES, type CategoryDef } from '../shared/categories';
 import { computeInsight } from '../shared/insights';
-import { daysBetween, payPeriods, periodLabel } from '../shared/payperiod';
+import { addDays, daysBetween, payPeriods, periodLabel } from '../shared/payperiod';
+import { detectPaymentPlans, planPaymentsBetween } from '../shared/paymentplans';
 import { categoryLabel, classify } from '../shared/rules';
 import { dateInZone, monthLabel, summarizeMonth } from '../shared/summary';
 import { SimpleFinError } from '../shared/simplefin';
 import { hashPassword, randomToken, safeEqual, sha256, verifyPassword } from './security';
 import {
   allTransactions,
+  balanceHistory,
   bankAccounts,
   categoryRules,
   deleteAllTransactions,
-  getBudgets,
   getSetting,
   insertTransactions,
   monthTransactions,
-  saveBudgets,
   saveCategoryRule,
   setSetting,
   setTransactionCategory,
@@ -128,8 +128,13 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     case 'GET /api/data':
       return json({
         transactions: await allTransactions(db),
-        budgets: await getBudgets(db),
-        plan: JSON.parse((await getSetting(db, 'budget_plan')) ?? 'null'),
+        accounts: await bankAccounts(db),
+        balanceHistory: await balanceHistory(db),
+        lastSyncAt: await getSetting(db, KEYS.lastSyncAt),
+        syncWarnings: JSON.parse((await getSetting(db, KEYS.warnings)) ?? '[]'),
+        bankConnected: await isConnected(db),
+        planOverrides: JSON.parse((await getSetting(db, 'plan_overrides')) ?? '{}'),
+        hiddenNudges: JSON.parse((await getSetting(db, 'hidden_nudges')) ?? '{}'),
         billOverrides: JSON.parse((await getSetting(db, 'bill_overrides')) ?? '{}'),
         categories: JSON.parse((await getSetting(db, 'categories')) ?? 'null'),
         dismissedSuggestions: JSON.parse((await getSetting(db, 'dismissed_suggestions')) ?? '[]'),
@@ -203,13 +208,6 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       const keys = [...new Set(moving.map((t) => merchantKey(t.merchant)).filter(Boolean))];
       for (let i = 0; i < keys.length; i += 100) await db.batch(keys.slice(i, i + 100).map((k) => rule.bind(k, to)));
       await db.prepare('UPDATE category_rules SET category = ? WHERE category = ?').bind(to, from).run();
-      // Budget: add the deleted category's amount to the new one
-      const budgets = await getBudgets(db);
-      if (budgets[from]) {
-        budgets[to] = (budgets[to] ?? 0) + budgets[from];
-        delete budgets[from];
-        await saveBudgets(db, budgets);
-      }
       await setSetting(db, 'categories', JSON.stringify(list));
       return json({ ok: true, moved: moving.length });
     }
@@ -282,15 +280,31 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       return json({ ok: true });
     }
 
-    case 'PUT /api/budgets': {
-      const { budgets, plan } = await readJson<{ budgets?: Record<string, number>; plan?: unknown }>(request);
-      if (!budgets || typeof budgets !== 'object') throw new HttpError(400, 'Invalid budget.');
-      const clean: Record<string, number> = {};
-      for (const [cat, cents] of Object.entries(budgets)) {
-        if (/^[a-z_]{2,40}$/.test(cat) && Number.isInteger(cents) && cents >= 0 && cents < 100_000_000) clean[cat] = cents;
-      }
-      await saveBudgets(db, clean);
-      await setSetting(db, 'budget_plan', cleanPlan(plan));
+    case 'POST /api/plan': {
+      // Your correction to a payment plan: finished, or how many payments are left
+      const { id, done, left } = await readJson<{ id?: string; done?: boolean | null; left?: number | null }>(request);
+      if (!id || id.length > 120) throw new HttpError(400, 'Invalid plan.');
+      const all = JSON.parse((await getSetting(db, 'plan_overrides')) ?? '{}') as Record<string, { done?: boolean; left?: number }>;
+      const o = { ...(all[id] ?? {}) };
+      if (done === null) delete o.done;
+      else if (typeof done === 'boolean') o.done = done;
+      if (left === null) delete o.left;
+      else if (Number.isInteger(left) && (left as number) >= 0 && (left as number) <= 24) o.left = left as number;
+      if (Object.keys(o).length) all[id] = o;
+      else delete all[id];
+      await setSetting(db, 'plan_overrides', JSON.stringify(all));
+      return json({ ok: true });
+    }
+
+    case 'POST /api/nudge/hide': {
+      // "Got it": hide a heads-up until a date
+      const { id, until } = await readJson<{ id?: string; until?: string }>(request);
+      if (!id || id.length > 120 || !/^\d{4}-\d{2}-\d{2}$/.test(until ?? '')) throw new HttpError(400, 'Invalid.');
+      const hidden = JSON.parse((await getSetting(db, 'hidden_nudges')) ?? '{}') as Record<string, string>;
+      const today = dateInZone(new Date(), await timeZoneOf(db));
+      for (const [k, v] of Object.entries(hidden)) if (v < today) delete hidden[k]; // tidy up old ones
+      hidden[id] = until!;
+      await setSetting(db, 'hidden_nudges', JSON.stringify(hidden));
       return json({ ok: true });
     }
 
@@ -380,6 +394,7 @@ async function widgetSummary(request: Request, env: Env): Promise<Response> {
   const period = periods.length ? periods[periods.length - 1] : null;
   const start = period ? period.start : `${month}-01`;
   const end = period ? period.end : `${month}-${String(daysInMonth).padStart(2, '0')}`;
+  const plans = detectPaymentPlans(all, today, period ? addDays(period.end, 1) : null, JSON.parse((await getSetting(db, 'plan_overrides')) ?? '{}'));
   const insight = computeInsight({
     transactions: all,
     start,
@@ -387,6 +402,7 @@ async function widgetSummary(request: Request, env: Env): Promise<Response> {
     today,
     billOverrides: JSON.parse((await getSetting(db, 'bill_overrides')) ?? '{}'),
     payPeriod: !!period,
+    planPayments: planPaymentsBetween(plans, today, end),
   });
   const summary = summarizeMonth(all.filter((t) => t.date >= start && t.date <= today));
   const nudge = insight.nudges.find((n) => n.tone === 'alert') ?? insight.nudges[0] ?? null;

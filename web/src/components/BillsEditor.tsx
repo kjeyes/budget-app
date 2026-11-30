@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { merchantKey } from '../../../shared/categorize';
-import type { Bill } from '../../../shared/plans';
+import type { Bill } from '../../../shared/bills';
 import { categoryLabel, classify } from '../../../shared/rules';
 import { formatMoney } from '../../../shared/summary';
 import type { Transaction } from '../../../shared/types';

@@ -346,3 +346,22 @@ html, body { overflow-x: hidden; }
 .title-row > *, .row > *, .tx > *, .ms > div, .hero-split > div { min-width: 0; }
 body { overflow-wrap: anywhere; }
 .pick-row .grow { flex: 1; }
+/* Nudge buttons */
+.nudge-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.mini-btn.quiet { background: transparent; color: var(--muted); }
+/* "Updated 2h ago" */
+.updated { margin-top: 10px; font-size: 12px; color: var(--muted); }
+.updated.up { color: var(--up); }
+/* Tappable cards / rows */
+.card-link { display: block; color: inherit; text-decoration: none; }
+.row-btn { width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line); cursor: pointer; text-align: left; }
+/* Payment plans */
+.plan-steps { display: flex; gap: 4px; margin-top: 6px; }
+.plan-steps span { flex: 1; max-width: 34px; height: 6px; border-radius: 3px; background: var(--track); }
+.plan-steps span.on { background: var(--c2); }
+.stepper { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
+.stepper button { width: 28px; height: 28px; border-radius: 50%; border: 0; background: var(--accent-soft); color: var(--accent); font-weight: 700; cursor: pointer; }
+/* Balance history */
+.spark { display: flex; align-items: flex-end; gap: 3px; height: 54px; margin-top: 6px; }
+.spark span { flex: 1; border-radius: 3px 3px 1px 1px; opacity: 0.8; }
+.spark span { max-width: 22px; }

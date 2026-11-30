@@ -100,24 +100,6 @@ export async function categoryRules(db: D1Database): Promise<Map<string, string>
   return new Map(results.map((r) => [r.merchant_key, r.category]));
 }
 
-/* ---------- budgets ---------- */
-
-export async function getBudgets(db: D1Database): Promise<Record<string, number>> {
-  const { results } = await db.prepare('SELECT * FROM budgets').all<{ category: string; cents: number }>();
-  return Object.fromEntries(results.map((r) => [r.category, r.cents]));
-}
-
-/** Replaces the whole budget. */
-export async function saveBudgets(db: D1Database, budgets: Record<string, number>): Promise<void> {
-  const stmt = db.prepare('INSERT INTO budgets (category, cents) VALUES (?, ?)');
-  await db.batch([
-    db.prepare('DELETE FROM budgets'),
-    ...Object.entries(budgets)
-      .filter(([, cents]) => cents > 0)
-      .map(([cat, cents]) => stmt.bind(cat, cents)),
-  ]);
-}
-
 /* ---------- settings ---------- */
 
 export async function getSetting(db: D1Database, key: string): Promise<string | null> {
@@ -146,6 +128,22 @@ export async function saveBankAccounts(db: D1Database, accounts: BankAccount[]):
        balance_cents = excluded.balance_cents, balance_date = excluded.balance_date`
   );
   await db.batch(accounts.map((a) => stmt.bind(a.id, a.name, a.org, a.balanceCents, a.balanceDate)));
+}
+
+/** Saves today's balance for each account (one per day; later syncs replace it). */
+export async function saveBalanceSnapshot(db: D1Database, accounts: BankAccount[], date: string): Promise<void> {
+  if (accounts.length === 0) return;
+  const stmt = db.prepare(
+    'INSERT INTO balance_history (account_id, date, balance_cents) VALUES (?, ?, ?) ON CONFLICT(account_id, date) DO UPDATE SET balance_cents = excluded.balance_cents'
+  );
+  await db.batch(accounts.map((a) => stmt.bind(a.id, date, a.balanceCents)));
+}
+
+export async function balanceHistory(db: D1Database): Promise<{ accountId: string; date: string; cents: number }[]> {
+  const { results } = await db
+    .prepare('SELECT account_id, date, balance_cents FROM balance_history ORDER BY date')
+    .all<{ account_id: string; date: string; balance_cents: number }>();
+  return results.map((r) => ({ accountId: r.account_id, date: r.date, cents: r.balance_cents }));
 }
 
 export async function bankAccounts(db: D1Database): Promise<BankAccount[]> {

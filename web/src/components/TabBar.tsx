@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 
-export type Tab = 'month' | 'trends' | 'budget' | 'settings';
+export type Tab = 'month' | 'spending' | 'bills' | 'settings';
 
 const ICONS: Record<Tab, ReactElement> = {
   month: (
@@ -9,7 +9,7 @@ const ICONS: Record<Tab, ReactElement> = {
       <path d="M14.8 9.2c-.5-.9-1.6-1.4-2.8-1.4-1.6 0-2.8.8-2.8 2.1 0 3 5.8 1.5 5.8 4.3 0 1.3-1.3 2.1-3 2.1-1.3 0-2.5-.6-3-1.5M12 6v1.8M12 16.3V18" strokeLinecap="round" />
     </svg>
   ),
-  trends: (
+  spending: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
       <path d="M4 20h16" strokeLinecap="round" />
       <rect x="5.5" y="11" width="3" height="6.5" rx="1" />
@@ -17,10 +17,10 @@ const ICONS: Record<Tab, ReactElement> = {
       <rect x="15.5" y="9" width="3" height="8.5" rx="1" />
     </svg>
   ),
-  budget: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-      <circle cx="12" cy="12" r="8.5" />
-      <path d="M12 3.5V12l6 6" strokeLinecap="round" strokeLinejoin="round" />
+  bills: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6 3.5h12v17l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4-2 1.4z" />
+      <path d="M9 8h6M9 11.5h6M9 15h4" />
     </svg>
   ),
   settings: (
@@ -30,7 +30,7 @@ const ICONS: Record<Tab, ReactElement> = {
   ),
 };
 
-const LABELS: Record<Tab, string> = { month: 'Home', trends: 'Trends', budget: 'Insights', settings: 'Settings' };
+const LABELS: Record<Tab, string> = { month: 'Home', spending: 'Spending', bills: 'Bills', settings: 'Settings' };
 
 export function TabBar({ active }: { active: Tab }) {
   return (

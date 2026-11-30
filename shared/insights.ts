@@ -9,11 +9,20 @@
  */
 import { merchantKey } from './categorize';
 import { addDays, daysBetween, payPeriods, type Period } from './payperiod';
-import { findBills, type BillOverrides } from './plans';
+import { findBills, type BillOverrides } from './bills';
 import { categoryLabel, classify } from './rules';
 import type { Transaction } from './types';
 
-export type Nudge = { tone: 'alert' | 'good' | 'info'; text: string; category?: string };
+export type NudgeAction = 'not-bill' | 'plan-done';
+export type Nudge = {
+  /** Stable id so you can hide it ("Got it"). */
+  id: string;
+  tone: 'alert' | 'good' | 'info';
+  text: string;
+  category?: string;
+  /** Extra buttons, e.g. "Not a bill". */
+  actions?: { action: NudgeAction; label: string; target: string }[];
+};
 
 export type CategoryPace = {
   category: string;
@@ -103,6 +112,8 @@ export function computeInsight(opts: {
   payPeriod: boolean;
   /** How to group purchases (default: by category). */
   keyOf?: (t: Transaction) => string | null;
+  /** Upcoming payment-plan payments (Afterpay, Earnin…) — set aside like bills. */
+  planPayments?: { merchant: string; cents: number; date: string }[];
 }): Insight {
   const keyOf = opts.keyOf ?? ((t: Transaction) => (classify(t).kind === 'spending' ? classify(t).category : null));
   const { transactions, start, end, today } = opts;
@@ -129,9 +140,6 @@ export function computeInsight(opts: {
       spentBy.set(key, (spentBy.get(key) ?? 0) + c.cents);
       if (!billKeys.has(merchantKey(t.merchant))) flexBy.set(key, (flexBy.get(key) ?? 0) + c.cents);
     }
-    if (/earnin|payactiv/i.test(t.merchant) && t.amountCents > 0 && c.kind === 'transfer') {
-      nudges.push({ tone: 'alert', text: `You took a ${dollars(t.amountCents)} ${t.merchant} advance on ${short(t.date)} — it comes out of your next paycheck.` });
-    }
   }
 
   // Bills still to come before the period ends
@@ -149,8 +157,9 @@ export function computeInsight(opts: {
       if (!seen.has(key)) seen.add(key);
     }
   }
+  const planDue = (opts.planPayments ?? []).filter((p) => p.date > upTo && p.date <= end);
   billsDue.sort((a, b) => a.date.localeCompare(b.date));
-  const billsDueCents = billsDue.reduce((s, b) => s + b.cents, 0);
+  const billsDueCents = billsDue.reduce((s, b) => s + b.cents, 0) + planDue.reduce((s, p) => s + p.cents, 0);
 
   // Your usual: learned from past pay periods (or the last 60 days if there aren't any yet)
   const periods = payPeriods(transactions, today).filter((p) => p.end < start);
@@ -182,15 +191,17 @@ export function computeInsight(opts: {
   if (learned && today <= end) {
     // How you're pacing
     if (inCents === 0 && opts.payPeriod) {
-      nudges.unshift({ tone: 'info', text: 'Your paycheck hasn’t shown up yet in this period.' });
+      nudges.unshift({ id: `nopay:${start}`, tone: 'info', text: 'Your paycheck hasn’t shown up yet in this period.' });
     } else if (daysLeft > 0 && projectedEndCents < -2500) {
       nudges.unshift({
+        id: `pace:${start}`,
         tone: 'alert',
         text: `At your usual pace you’d run about ${dollars(projectedEndCents)} short before ${opts.payPeriod ? 'payday' : 'the month ends'}. About ${dollars(perDayCents)}/day gets you there.`,
       });
     } else if (daysLeft > 0 && projectedEndCents > 5000) {
       const suggest = Math.floor((projectedEndCents * 0.6) / 500) * 500;
       nudges.push({
+        id: `ahead:${start}`,
         tone: 'good',
         text: `You’re on pace to have about ${dollars(projectedEndCents)} left at ${opts.payPeriod ? 'payday' : 'the end of the month'}.${suggest >= 1000 ? ` Moving ${dollars(suggest)} to savings or your card now would still leave a cushion.` : ''}`,
       });
@@ -203,6 +214,7 @@ export function computeInsight(opts: {
       .slice(0, 2);
     for (const c of above) {
       nudges.push({
+        id: `above:${c.category}:${start}`,
         tone: 'alert',
         category: c.category,
         text:
@@ -216,15 +228,28 @@ export function computeInsight(opts: {
       .sort((a, b) => b.usualByNowCents - b.spentCents - (a.usualByNowCents - a.spentCents))[0];
     if (under) {
       nudges.push({
+        id: `under:${under.category}:${start}`,
         tone: 'good',
         category: under.category,
         text: `${categoryLabel(under.category)} is ${dollars(under.usualByNowCents - under.spentCents)} under your usual. Nice.`,
       });
     }
   }
+  if (planDue.length) {
+    const total = planDue.reduce((s, p) => s + p.cents, 0);
+    nudges.push({
+      id: `plans:${start}`,
+      tone: 'info',
+      text:
+        planDue.length === 1
+          ? `${planDue[0].merchant} (~${dollars(planDue[0].cents)}) comes out around ${short(planDue[0].date)}. Already set aside.`
+          : `${planDue.length} payment-plan payments (~${dollars(total)}) before ${opts.payPeriod ? 'payday' : 'the month ends'}. Already set aside.`,
+    });
+  }
   if (billsDue.length) {
     const b = billsDue[0];
     nudges.push({
+      id: `bills:${start}`,
       tone: 'info',
       text:
         billsDue.length === 1
