@@ -251,8 +251,9 @@ export type Recommendation = { id: PlanId; focus: GoalFocus; reason: string };
 
 /**
  * Which plan to suggest, from your situation:
- *  - Spending more than comes in, or carrying card debt while using cash advances / pay-later
- *      → Get ahead (pay off debt first if you have any, otherwise build savings)
+ *  - Spending more than comes in, or carrying card debt while using cash advances / pay-later:
+ *      - needs under 40% of income → Get ahead (the overspending is in wants; pay off debt first, then save)
+ *      - needs 40% or more         → 50/30/20 (needs are a big share, so wants are limited instead of slashed)
  *  - Living within what comes in but carrying some card debt → 50/30/20 (steady payoff)
  *  - Living within what comes in, no debt → Balanced (keep track, set a little aside)
  */
@@ -267,6 +268,17 @@ export function recommendPlan(
   const hasDebt = input.debtCents > 0;
   const focus: GoalFocus = hasDebt ? 'debt' : 'savings';
 
+  /** Needs at or above this share of income mean the problem isn't mainly wants. */
+  const HIGH_NEEDS_PERCENT = 40;
+  const needsPercent = plans.fifty.split.needs;
+
+  if ((overspending || (hasDebt && advanceApps.length > 0)) && needsPercent >= HIGH_NEEDS_PERCENT) {
+    return {
+      id: 'fifty',
+      focus: 'debt',
+      reason: `You’re ${overspending ? 'spending more than comes in' : 'carrying card debt'}, but your needs and bills already take ${needsPercent}% of what comes in, so there isn’t much room to cut wants hard. 50/30/20 keeps your needs as they are and limits wants so at least 20% still goes to savings and debt.`,
+    };
+  }
   if (overspending || (hasDebt && advanceApps.length > 0)) {
     const ahead = buildPlan('ahead', input, focus);
     const nowWants = Object.entries(input.averages)
@@ -284,7 +296,7 @@ export function recommendPlan(
     return {
       id: 'ahead',
       focus,
-      reason: `Get ahead is built for getting back in control, and ${joinWords(why)}. ${goal} It’s a big change — spending money goes from about ${dollars(nowWants)} to ${dollars(ahead.wantsCents)} a month.`,
+      reason: `Get ahead is built for getting back in control, and ${joinWords(why)}. Your needs are only ${needsPercent}% of what comes in, so the overspending is in wants — that’s where this plan cuts. ${goal} It’s a big change — spending money goes from about ${dollars(nowWants)} to ${dollars(ahead.wantsCents)} a month.`,
     };
   }
   if (hasDebt) {

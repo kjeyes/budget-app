@@ -61,4 +61,12 @@ assert.equal(recommendPlan(calm, calmPlans, 100000).id, 'balanced');
 assert.equal(recommendPlan({ ...calm, debtCents: 50000 }, calmPlans, 100000).id, 'fifty');
 assert.equal(recommendPlan(calm, calmPlans, 400000).id, 'ahead', 'overspending');
 assert.equal(recommendPlan({ ...calm, debtCents: 50000 }, calmPlans, 100000, ['Earnin']).id, 'ahead', 'debt + advances');
+// High needs (40%+) while overspending -> 50/30/20, not Get ahead
+const highNeeds: PlanInput = { incomeCents: 200000, averages: { housing: 90000, dining_drinks: 150000 }, bills: [], debtCents: 50000 };
+const hp = { fifty: buildPlan('fifty', highNeeds), ahead: buildPlan('ahead', highNeeds), balanced: buildPlan('balanced', highNeeds) };
+assert.equal(hp.fifty.split.needs, 45);
+assert.equal(recommendPlan(highNeeds, hp, 240000).id, 'fifty', 'needs 45% + overspending -> 50/30/20');
+const lowNeeds: PlanInput = { ...highNeeds, averages: { housing: 70000, dining_drinks: 170000 } };
+const lp = { fifty: buildPlan('fifty', lowNeeds), ahead: buildPlan('ahead', lowNeeds), balanced: buildPlan('balanced', lowNeeds) };
+assert.equal(recommendPlan(lowNeeds, lp, 240000).id, 'ahead', 'needs 35% + overspending -> Get ahead');
 console.log('\nPlan tests passed.');
