@@ -39,3 +39,8 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Personal financial data — never commit
+*.csv
+.env
+.env.*
