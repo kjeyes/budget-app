@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { suggestBudget } from '../shared/budget';
 import { parseTransactionsCsv } from '../shared/csv';
-import { buildPlan, findBills, findDebtSignals, typicalAverages, type PlanInput } from '../shared/plans';
+import { buildPlan, findBills, findDebtSignals, recommendPlan, typicalAverages, type PlanInput } from '../shared/plans';
 import { categoryLabel } from '../shared/rules';
 import { formatMoney as $ } from '../shared/summary';
 import { monthlyTotals } from '../shared/trends';
@@ -37,7 +37,19 @@ if (file) {
   for (const [id, focus] of [['fifty', 'debt'], ['ahead', 'debt'], ['ahead', 'savings'], ['balanced', 'debt']] as const) {
     const p = buildPlan(id, input, focus);
     console.log(`\n${id}${id === 'ahead' ? ` (${focus})` : ''}: needs ${$(p.needsCents)} · wants ${$(p.wantsCents)} · savings ${$(p.savingsCents)} · debt ${$(p.debtPaymentCents)} · payoff ${p.payoffMonths ?? '-'} mo · fits ${p.fits}`);
+    console.log(`   split ${p.split.needs}/${p.split.wants}/${p.split.setAside} · ${p.notes.join(' | ')}`);
     console.log('   ' + Object.entries(p.budget).sort((a, b) => b[1] - a[1]).map(([c, v]) => `${categoryLabel(c)} ${$(v)}`).join(', '));
   }
+  const all = { fifty: buildPlan('fifty', input), ahead: buildPlan('ahead', input), balanced: buildPlan('balanced', input) };
+  console.log('\nRecommended:', recommendPlan(input, all, s.averageSpentCents));
 }
+
+// Needs over 50%: 50/30/20 keeps needs as they are and shrinks wants to protect the 20%
+const heavy: PlanInput = { incomeCents: 200000, averages: { housing: 120000, dining_drinks: 60000 }, bills: [{ merchant: 'Rent', category: 'housing', monthlyCents: 120000, months: 3 }], debtCents: 0 };
+const h = buildPlan('fifty', heavy);
+assert.equal(h.budget.housing, 120000, 'needs not cut');
+assert.equal(h.split.needs, 60);
+assert.equal(h.split.wants, 20);
+assert.equal(h.split.setAside, 20);
+assert.match(h.notes[0], /more than 50%/);
 console.log('\nPlan tests passed.');

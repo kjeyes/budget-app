@@ -5,6 +5,7 @@ import {
   findBills,
   findDebtSignals,
   NEEDS_CATEGORIES,
+  recommendPlan,
   typicalAverages,
   type GoalFocus,
   type Plan,
@@ -69,7 +70,8 @@ export function BudgetPage({ data, reload }: { data: AppData; reload: () => Prom
       bills: basis.bills,
       debtCents,
     };
-    return Object.fromEntries(PLANS.map((p) => [p.id, buildPlan(p.id, input, focus)])) as Record<PlanId, Plan>;
+    const built = Object.fromEntries(PLANS.map((p) => [p.id, buildPlan(p.id, input, focus)])) as Record<PlanId, Plan>;
+    return { built, recommended: recommendPlan(input, built, basis.s.averageSpentCents) };
   }, [basis, debtCents, focus]);
 
   if (!basis || !plans) {
@@ -85,7 +87,8 @@ export function BudgetPage({ data, reload }: { data: AppData; reload: () => Prom
   }
 
   const income = basis.s.averageIncomeCents;
-  const plan = plans[planId];
+  const plan = plans.built[planId];
+  const rec = plans.recommended;
   // The amounts shown in the category list: your edits, or the chosen plan's
   const shown: Record<string, string> = draft ?? Object.fromEntries(Object.entries(plan.budget).map(([c, v]) => [c, toDollars(v)]));
   const budget: Budget = Object.fromEntries(Object.entries(shown).map(([c, v]) => [c, toCents(v)]));
@@ -149,16 +152,25 @@ export function BudgetPage({ data, reload }: { data: AppData; reload: () => Prom
           Based on {monthsText}: about <strong className="num">{formatMoney(income)}</strong> comes in each month. Your bills are{' '}
           <strong className="num">{formatMoney(billsTotal)}</strong> a month and are always fully covered.
         </p>
+        <div className="banner" style={{ marginBottom: 12 }}>
+          <strong>Recommended for you: {PLANS.find((p) => p.id === rec.id)?.name}.</strong> {rec.reason}
+        </div>
         <div className="plan-list">
           {PLANS.map((p) => {
-            const pl = plans[p.id];
+            const pl = plans.built[p.id];
             return (
               <button key={p.id} className={`plan ${p.id === planId ? 'selected' : ''}`} onClick={() => choose(p.id)} aria-pressed={p.id === planId}>
                 <div className="plan-head">
-                  <strong>{p.name}</strong>
+                  <strong>
+                    {p.name}
+                    {p.id === rec.id && <span className="pill rec">Recommended</span>}
+                  </strong>
                   <span className="radio" aria-hidden="true" />
                 </div>
                 <div className="muted">{p.tagline}</div>
+                <div className="muted num" style={{ marginTop: 6, fontSize: 13 }}>
+                  Your real split: {pl.split.needs}% needs · {pl.split.wants}% wants · {pl.split.setAside}% savings &amp; debt
+                </div>
                 <div className="plan-nums num">
                   <span>Spending money {formatMoney(pl.wantsCents)}</span>
                   <span>Save {formatMoney(pl.savingsCents)}</span>
@@ -202,6 +214,12 @@ export function BudgetPage({ data, reload }: { data: AppData; reload: () => Prom
         {total > income && <div className="banner error mt">This budget is {formatMoney(total - income)} more than usually comes in.</div>}
 
         <ul className="facts">
+          {!edited &&
+            plan.notes.map((n) => (
+              <li key={n}>
+                <strong>How it fits you:</strong> {n}
+              </li>
+            ))}
           <li>
             <strong>Spending money:</strong> {formatMoney(wantsNow)} a month for wants, compared with about{' '}
             {formatMoney(basis.nowWants)} you spend now.

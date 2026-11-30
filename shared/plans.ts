@@ -136,6 +136,10 @@ export type Plan = {
   payoffMonths: number | null;
   /** False if bills and essentials alone are more than what comes in. */
   fits: boolean;
+  /** The real split of income, in whole percent: needs / wants / savings+debt. */
+  split: { needs: number; wants: number; setAside: number };
+  /** Plain-language notes about how this plan was adjusted for you. */
+  notes: string[];
 };
 
 const round5Down = (c: number) => Math.max(0, Math.floor(c / 500) * 500);
@@ -174,8 +178,9 @@ export function buildPlan(id: PlanId, input: PlanInput, focus: GoalFocus = 'debt
   let setAsideTarget: number;
 
   if (id === 'fifty') {
-    needs = fitGroup(needCats, input, Math.round(income * 0.5));
-    // Needs above 50% (bills) come out of the wants share, so the 20% stays protected.
+    // Needs stay at what they really cost (they're needs). If they're over 50%, the extra
+    // comes out of wants so the 20% for savings and debt stays protected.
+    needs = fitGroup(needCats, input, Number.MAX_SAFE_INTEGER);
     const wantsRoom = Math.max(0, Math.round(income * 0.8) - sum(needs));
     wants = fitGroup(wantCats, input, Math.min(Math.round(income * 0.3), wantsRoom));
     setAsideTarget = Math.round(income * 0.2);
@@ -201,15 +206,86 @@ export function buildPlan(id: PlanId, input: PlanInput, focus: GoalFocus = 'debt
   }
   const savings = setAside - debtPayment;
 
+  const pctOf = (c: number) => (income > 0 ? Math.round((c / income) * 100) : 0);
+  const split = { needs: pctOf(sum(needs)), wants: pctOf(sum(wants)), setAside: pctOf(setAside) };
+  const notes: string[] = [];
+  const nowWants = wantCats.reduce((s, c) => s + (input.averages[c] ?? 0), 0);
+  if (id === 'fifty') {
+    if (split.needs > 50) {
+      notes.push(
+        `Your needs are ${split.needs}% of what comes in — more than 50%. To still set aside 20%, wants get ${split.wants}% instead of 30%.`
+      );
+      if (split.setAside < 20) notes.push(`Even with wants cut down to your bills, only ${split.setAside}% is left to set aside.`);
+    } else if (split.needs < 45) {
+      notes.push(`Your needs are only ${split.needs}% of what comes in, so the unused part of the 50% goes to savings and debt.`);
+    }
+    if (sum(wants) < nowWants) notes.push(`Wants are capped at 30%, so spending money drops from about ${dollars(nowWants)} to ${dollars(sum(wants))}.`);
+  } else if (id === 'ahead') {
+    if (split.setAside < 30) notes.push(`Your needs and bills are high, so this plan can only set aside ${split.setAside}%, not 30%.`);
+    else notes.push(`Spending money drops from about ${dollars(nowWants)} to ${dollars(sum(wants))}, so ${split.setAside}% of what comes in goes to your goal.`);
+  } else if (sum(wants) < nowWants) {
+    notes.push(`Spending money is trimmed by about ${dollars(nowWants - sum(wants))} a month from what you usually spend.`);
+  } else {
+    notes.push('You can keep spending about what you do now and still set aside 10%.');
+  }
+
   return {
     id,
     budget,
+    split,
+    notes,
     needsCents: sum(needs),
     wantsCents: sum(wants),
     savingsCents: savings,
     debtPaymentCents: debtPayment,
     payoffMonths: hasDebt && debtPayment > 0 ? Math.ceil(input.debtCents / debtPayment) : null,
     fits: sum(budget) <= income && setAside >= Math.min(setAsideTarget, income) * 0.5,
+  };
+}
+
+function dollars(cents: number): string {
+  return '$' + Math.round(cents / 100).toLocaleString('en-US');
+}
+
+export type Recommendation = { id: PlanId; focus: GoalFocus; reason: string };
+
+/**
+ * Which plan to suggest, from how you actually spend:
+ *  - Spending more than comes in → Balanced (closes the gap with the smallest cut)
+ *  - Card debt and Get ahead would pay it off within ~3 months without cutting wants by more than a quarter → Get ahead (debt)
+ *  - Otherwise → 50/30/20
+ */
+export function recommendPlan(
+  input: PlanInput,
+  plans: Record<PlanId, Plan>,
+  averageSpentCents: number
+): Recommendation {
+  const income = input.incomeCents;
+  const nowWants = Object.entries(input.averages)
+    .filter(([c]) => !NEEDS_CATEGORIES.has(c))
+    .reduce((s, [, v]) => s + v, 0);
+  if (averageSpentCents > income) {
+    return {
+      id: 'balanced',
+      focus: 'debt',
+      reason: `You’ve been spending more than comes in (about ${dollars(averageSpentCents)} vs ${dollars(income)} a month). Balanced closes that gap with the smallest cut to your spending money. Once you’ve stayed on it for a month or two, try 50/30/20.`,
+    };
+  }
+  const ahead = buildPlan('ahead', input, 'debt');
+  if (input.debtCents > 0 && ahead.payoffMonths !== null && ahead.payoffMonths <= 3 && ahead.wantsCents >= nowWants * 0.75) {
+    return {
+      id: 'ahead',
+      focus: 'debt',
+      reason: `You could pay off your card in about ${ahead.payoffMonths} month${ahead.payoffMonths === 1 ? '' : 's'} without a big cut to spending money — and stop paying interest.`,
+    };
+  }
+  return {
+    id: 'fifty',
+    focus: 'debt',
+    reason:
+      plans.fifty.split.needs > 50
+        ? `Your spending fits within what comes in. Your needs are ${plans.fifty.split.needs}% (over 50%), so this version of 50/30/20 shrinks wants to protect your 20%.`
+        : 'Your spending fits within what comes in, so a classic 50/30/20 split is a solid, steady plan.',
   };
 }
 

@@ -217,3 +217,4 @@ details.card summary { cursor: pointer; list-style: none; min-height: 28px; }
 details.card summary::-webkit-details-marker { display: none; }
 details.card summary::after { content: '›'; float: right; color: var(--muted); font-size: 20px; line-height: 1; transition: transform 0.15s; }
 details.card[open] summary::after { transform: rotate(90deg); }
+.pill.rec { background: var(--accent); color: var(--accent-text); }
