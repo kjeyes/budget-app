@@ -3,10 +3,17 @@
 A private budgeting website (works on iPhone via **Add to Home Screen**) plus a
 **Scriptable** Home Screen widget. Runs free on Cloudflare.
 
-- **Website** — This Month, Trends, Budget (helps you set one up), Bank & Settings
-- **Server** — a Cloudflare Worker that stores your data (D1 database), syncs with
-  SimpleFIN 4× a day, and serves the website
-- **Widget** — a Scriptable script that shows spent vs. budget; it only reads a summary
+No budgets to fill in — the app reacts to your spending:
+
+- **Home** — a donut of what you made this pay period (or month): Bills, Needs and Wants
+  fill it in, green is what's left; your goals; this month's bills
+- **Spending** — Bills/Needs/Wants out of what you made, compared with your usual,
+  daily and monthly charts, suggested categories, recent purchases
+- **Bills** — this month's checklist, payment plans (Afterpay, Pay in 4, Earnin…),
+  card & savings balances, finished goals, managing bills
+- **Settings** — bank sync, CSV import, widget, Heads up on/off
+- **Goals** (optional, set up by you) — pay off a card, save up, spend less
+- **Widget** — what's left this paycheck and the top heads-up
 
 ## Where things are
 
