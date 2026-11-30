@@ -90,3 +90,9 @@ export async function countTransactions(db: SQLiteDatabase): Promise<number> {
 export async function deleteAllTransactions(db: SQLiteDatabase): Promise<void> {
   await db.runAsync('DELETE FROM transactions');
 }
+
+/** Every transaction, oldest first. Used for trends across months. */
+export async function getAllTransactions(db: SQLiteDatabase): Promise<Transaction[]> {
+  const rows = await db.getAllAsync<Row>('SELECT * FROM transactions ORDER BY date ASC');
+  return rows.map(toTransaction);
+}

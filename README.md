@@ -26,3 +26,10 @@ Rules live in `src/lib/rules.ts`:
 - Everything else is spending. Refunds (positive amounts) reduce it.
 
 CSV files are git-ignored so bank data never ends up on GitHub.
+
+## Where things are
+
+- `src/app/index.tsx` — "This Month" tab (import, total, categories, transactions)
+- `src/app/trends.tsx` — "Trends" tab (average, savings chart, vs. last month)
+- `src/lib/` — CSV reading, database, rules and math (no screen code)
+- `scripts/check-csv.ts` — prints the same numbers the app shows, for checking
